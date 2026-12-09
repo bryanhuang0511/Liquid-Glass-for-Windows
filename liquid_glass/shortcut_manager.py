@@ -11,6 +11,7 @@ from __future__ import annotations
 import codecs
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -19,9 +20,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import threading
 import time
-from typing import Any
+from typing import Any, Iterator
 
 from liquid_glass import runtime as RT
 from liquid_glass import specs as S
@@ -72,19 +74,48 @@ def _is_denied(exc: BaseException, path: str) -> bool:
     return not os.access(os.path.dirname(path) or ".", os.W_OK)
 
 
+@contextlib.contextmanager
+def _writable_file(path: str) -> Iterator[None]:
+    """暫時解除檔案唯讀屬性以允許寫入，結束後還原原唯讀屬性；ACL 權限不足則交由寫入端回傳 denied。"""
+    restore_mode: int | None = None
+    try:
+        if os.path.exists(path):
+            st = os.stat(path)
+            if not (st.st_mode & stat.S_IWRITE):
+                os.chmod(path, st.st_mode | stat.S_IWRITE)
+                restore_mode = st.st_mode
+    except OSError:
+        restore_mode = None
+    try:
+        yield
+    finally:
+        if restore_mode is not None:
+            try:
+                os.chmod(path, restore_mode)
+            except OSError:
+                pass
+
+
+def parse_icon_location(raw: str | None) -> tuple[str, int]:
+    """解析 'path,index' 圖示位置字串（支援負數資源 ID 與環境變數展開）。"""
+    text = str(raw or "").strip()
+    if not text:
+        return "", 0
+    loc, sep, idx = text.rpartition(",")
+    try:
+        icon_idx = int(idx.strip()) if sep else 0
+    except ValueError:
+        loc, icon_idx = text, 0
+    if not sep:
+        loc, icon_idx = text, 0
+    return os.path.expandvars(loc).strip().strip('"'), icon_idx
+
+
 def read_shortcut(lnk_path: str) -> ShortcutInfo:
     """讀取 .lnk 捷徑目標、參數與圖示位置。"""
     try:
         sc = _wsh().CreateShortcut(lnk_path)
-        raw = sc.IconLocation or ""
-        loc, sep, idx = raw.rpartition(",")
-        try:
-            icon_idx = int(idx)
-        except ValueError:
-            loc, icon_idx = raw, 0
-        if not sep:
-            loc, icon_idx = raw, 0
-        loc = os.path.expandvars(loc).strip().strip('"')
+        loc, icon_idx = parse_icon_location(sc.IconLocation)
         target = os.path.expandvars(sc.TargetPath).strip() if sc.TargetPath else ""
         return ShortcutInfo(target, sc.Arguments or "", loc, icon_idx, True)
     except Exception:
@@ -112,13 +143,14 @@ def _write_icon_shelllink(lnk_path: str, ico_path: str) -> None:
 def write_shortcut_icon(lnk_path: str, ico_path: str) -> str:
     """寫入 .lnk 圖示路徑；回傳 'ok' / 'denied' / 'fail'。"""
     try:
-        sc = _wsh().CreateShortcut(lnk_path)
-        if not (sc.TargetPath or "").strip():
-            _write_icon_shelllink(lnk_path, ico_path)
+        with _writable_file(lnk_path):
+            sc = _wsh().CreateShortcut(lnk_path)
+            if not (sc.TargetPath or "").strip():
+                _write_icon_shelllink(lnk_path, ico_path)
+                return "ok"
+            sc.IconLocation = f"{ico_path},0"
+            sc.Save()
             return "ok"
-        sc.IconLocation = f"{ico_path},0"
-        sc.Save()
-        return "ok"
     except Exception as exc:
         return "denied" if _is_denied(exc, lnk_path) else "fail"
 
@@ -314,14 +346,15 @@ def write_url_shortcut_icon(path: str, ico_path: str, icon_index: int = 0) -> st
             data = new_text.encode(enc)
         except UnicodeEncodeError:
             return "fail"
-        if new_text != text:
-            with open(path, "wb") as handle:
-                handle.write(data)
-        if need_wide:
-            try:
-                _write_url_icon_com(path, ico_path, icon_index)
-            except Exception as exc:
-                return "denied" if _is_denied(exc, path) else "fail"
+        with _writable_file(path):
+            if new_text != text:
+                with open(path, "wb") as handle:
+                    handle.write(data)
+            if need_wide:
+                try:
+                    _write_url_icon_com(path, ico_path, icon_index)
+                except Exception as exc:
+                    return "denied" if _is_denied(exc, path) else "fail"
         return "ok"
     except Exception as exc:
         return "denied" if _is_denied(exc, path) else "fail"
@@ -557,6 +590,42 @@ def extract_icon_from_shell_item(lnk_path: str) -> Any:
     return None
 
 
+def extract_icon_location_256(icon_loc: str, icon_idx: int = 0) -> Any:
+    """從指定圖示資源（.ico / .dll / .exe）擷取 256x256 RGBA 原圖。"""
+    from PIL import Image
+
+    path = os.path.expandvars(str(icon_loc or "")).strip().strip('"')
+    if not path or not os.path.exists(path):
+        return None
+    if path.lower().endswith(".ico"):
+        try:
+            return Image.open(path).convert("RGBA").resize((256, 256), Image.Resampling.LANCZOS)
+        except Exception:
+            pass
+    if not RT.IS_WIN:
+        return None
+    try:
+        hicon = ctypes.c_void_p()
+        hr = RT.shell32.SHDefExtractIconW(path, icon_idx, 0, ctypes.byref(hicon), None, 256)
+        if hr == 0 and hicon.value:
+            im = hicon_to_pil(hicon.value)
+            RT.user32.DestroyIcon(hicon.value)
+            if im and (im.width >= 48 or im.height >= 48):
+                return im.resize((256, 256), Image.Resampling.LANCZOS)
+    except Exception:
+        pass
+    try:
+        large = (wintypes.HICON * 1)()
+        if RT.shell32.ExtractIconExW(path, icon_idx, large, None, 1) > 0 and large[0]:
+            im = hicon_to_pil(large[0])
+            RT.user32.DestroyIcon(large[0])
+            if im:
+                return im.resize((256, 256), Image.Resampling.LANCZOS)
+    except Exception:
+        pass
+    return None
+
+
 def extract_icon_256(path: str, info: ShortcutInfo | UrlInfo | None = None) -> Any:
     """取得 256x256 RGBA 原圖；自動跳過已指向 IconVault 的路徑以免玻璃疊玻璃。"""
     from PIL import Image
@@ -594,33 +663,9 @@ def extract_icon_256(path: str, info: ShortcutInfo | UrlInfo | None = None) -> A
                 im = extract_icon_from_shell_item(lnk_path)
                 if im is not None:
                     return im
-        if path.lower().endswith(".ico"):
-            try:
-                return Image.open(path).convert("RGBA").resize((256, 256), Image.Resampling.LANCZOS)
-            except Exception:
-                pass
-        if not RT.IS_WIN:
-            return None
-        hicon = ctypes.c_void_p()
-        hr = RT.shell32.SHDefExtractIconW(path, icon_idx, 0, ctypes.byref(hicon), None, 256)
-        if hr == 0 and hicon.value:
-            im = hicon_to_pil(hicon.value)
-            RT.user32.DestroyIcon(hicon.value)
-            if im and (im.width >= 48 or im.height >= 48):
-                return im.resize((256, 256), Image.Resampling.LANCZOS)
+        return extract_icon_location_256(path, icon_idx)
     except Exception:
-        pass
-    try:
-        if RT.IS_WIN:
-            large = (wintypes.HICON * 1)()
-            if RT.shell32.ExtractIconExW(path, icon_idx, large, None, 1) > 0 and large[0]:
-                im = hicon_to_pil(large[0])
-                RT.user32.DestroyIcon(large[0])
-                if im:
-                    return im.resize((256, 256), Image.Resampling.LANCZOS)
-    except Exception:
-        pass
-    return None
+        return None
 
 
 # Lines 507-655: 三區列舉、母本備份、過期檢查與渲染快取
@@ -795,13 +840,180 @@ def _sig(path: str) -> str:
 
 
 def source_signature(backup_path: str, sinfo: ShortcutInfo | UrlInfo) -> str:
-    """組合母本與真實圖示來源的檔案特徵字串，供渲染快取比對。"""
+    """組合圖示來源的檔案特徵字串，供渲染快取比對（實體圖示／目標未變時忽略 .lnk mtime 雜訊）。"""
+    if sinfo.icon_loc and not is_ours(sinfo.icon_loc) and os.path.exists(sinfo.icon_loc):
+        return "||".join([_sig(sinfo.icon_loc), str(sinfo.icon_idx)])
+    if sinfo.target and os.path.exists(sinfo.target):
+        return "||".join([_sig(sinfo.target), str(sinfo.icon_idx)])
     parts = [_sig(backup_path)]
     if sinfo.icon_loc and not is_ours(sinfo.icon_loc):
         parts += [_sig(sinfo.icon_loc), str(sinfo.icon_idx)]
     elif sinfo.target:
         parts.append(_sig(sinfo.target))
     return "||".join(parts)
+
+
+RECYCLE_BIN_REG_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\DefaultIcon"
+RECYCLE_BIN_STATES: tuple[str, ...] = ("empty", "full")
+RECYCLE_BIN_DEFAULTS: dict[str, str] = {
+    "empty": r"%SystemRoot%\System32\imageres.dll,-55",
+    "full": r"%SystemRoot%\System32\imageres.dll,-54",
+}
+
+
+def _system_icons_backup_path() -> str:
+    return os.path.join(RT.BACKUP_DIR, "system_icons_backup.json")
+
+
+def _load_system_icons_backup() -> dict[str, Any]:
+    try:
+        with open(_system_icons_backup_path(), "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_system_icons_backup(data: dict[str, Any]) -> None:
+    RT.ensure_dirs()
+    RT.atomic_write_json(_system_icons_backup_path(), data)
+
+
+def read_recycle_bin_icons() -> dict[str, str] | None:
+    """讀取 HKCU 資源回收桶 DefaultIcon 登錄檔設定（預設值 / empty / full）。"""
+    if not RT.IS_WIN or RT.winreg is None:
+        return None
+    try:
+        out: dict[str, str] = {}
+        with RT.winreg.OpenKey(RT.winreg.HKEY_CURRENT_USER, RECYCLE_BIN_REG_KEY, 0, RT.winreg.KEY_READ) as key:
+            for name, fallback in (
+                ("", RECYCLE_BIN_DEFAULTS["empty"]),
+                ("empty", RECYCLE_BIN_DEFAULTS["empty"]),
+                ("full", RECYCLE_BIN_DEFAULTS["full"]),
+            ):
+                try:
+                    val, _vtype = RT.winreg.QueryValueEx(key, name)
+                    out[name] = str(val) if val else fallback
+                except OSError:
+                    out[name] = fallback
+        return out
+    except OSError:
+        return None
+
+
+def write_recycle_bin_icons(values: dict[str, str]) -> str:
+    """寫入 HKCU 資源回收桶 DefaultIcon 登錄檔設定；回傳 'ok' 或 'fail'。"""
+    if not RT.IS_WIN or RT.winreg is None:
+        return "fail"
+    try:
+        with RT.winreg.CreateKeyEx(RT.winreg.HKEY_CURRENT_USER, RECYCLE_BIN_REG_KEY, 0, RT.winreg.KEY_SET_VALUE) as key:
+            for name in ("", "empty", "full"):
+                val = str(values.get(name) or RECYCLE_BIN_DEFAULTS.get(name or "empty", ""))
+                reg_type = RT.winreg.REG_EXPAND_SZ if "%" in val else RT.winreg.REG_SZ
+                RT.winreg.SetValueEx(key, name, 0, reg_type, val)
+        return "ok"
+    except OSError:
+        return "fail"
+
+
+def _apply_recycle_bin(params: dict[str, float], cache: dict[str, str], res: dict[str, Any], renderer_mod: Any) -> bool:
+    """將資源回收桶空／滿雙態圖示轉為液態玻璃 .ico 並寫入 HKCU 登錄檔。"""
+    cur = read_recycle_bin_icons()
+    if cur is None:
+        return False
+    res["total"] += 1
+    cur_ours = any(is_ours(parse_icon_location(cur.get(k))[0]) for k in ("", "empty", "full"))
+    sys_bk = _load_system_icons_backup()
+    if not cur_ours:
+        if sys_bk.get("recycle_bin") != cur:
+            sys_bk["recycle_bin"] = dict(cur)
+            try:
+                _save_system_icons_backup(sys_bk)
+                res["backed_up"] += 1
+            except Exception:
+                res["failed"] += 1
+                return False
+    elif not isinstance(sys_bk.get("recycle_bin"), dict):
+        res["no_backup"] += 1
+        return False
+
+    src_map = sys_bk["recycle_bin"]
+    suffix = S.SPECS["desktop"]["ico_suffix"]
+    ico_paths = {st: os.path.join(RT.ICON_VAULT_DIR, f"RecycleBin_{st}{suffix}") for st in RECYCLE_BIN_STATES}
+    is_full_now = bool(cur.get("") and RT._norm(cur.get("")) == RT._norm(cur.get("full")))
+    desired = {
+        "": f"{ico_paths['full' if is_full_now else 'empty']},0",
+        "empty": f"{ico_paths['empty']},0",
+        "full": f"{ico_paths['full']},0",
+    }
+
+    keys: dict[str, str] = {}
+    all_cached = True
+    for st in RECYCLE_BIN_STATES:
+        src_path, src_idx = parse_icon_location(src_map.get(st) or RECYCLE_BIN_DEFAULTS[st])
+        sig = f"recycle_bin|{st}|{_sig(src_path)}|{src_idx}"
+        key = make_key("desktop", params, sig)
+        keys[st] = key
+        ico_name = os.path.basename(ico_paths[st])
+        if cache.get(ico_name) != key or not os.path.exists(ico_paths[st]):
+            all_cached = False
+
+    points = (
+        RT._norm(cur.get("empty")) == RT._norm(desired["empty"])
+        and RT._norm(cur.get("full")) == RT._norm(desired["full"])
+        and RT._norm(cur.get("")) in (RT._norm(desired["empty"]), RT._norm(desired["full"]))
+    )
+    if all_cached and points:
+        res["unchanged"] += 1
+        return False
+
+    for st in RECYCLE_BIN_STATES:
+        ico_path = ico_paths[st]
+        ico_name = os.path.basename(ico_path)
+        key = keys[st]
+        if cache.get(ico_name) == key and os.path.exists(ico_path):
+            continue
+        src_path, src_idx = parse_icon_location(src_map.get(st) or RECYCLE_BIN_DEFAULTS[st])
+        img = extract_icon_location_256(src_path, src_idx)
+        if img is None:
+            res["no_icon"] += 1
+            return False
+        try:
+            renderer_mod.render_ico("desktop", img, params, ico_path)
+            cache[ico_name] = key
+        except Exception:
+            res["failed"] += 1
+            return False
+
+    if write_recycle_bin_icons(desired) == "ok":
+        res["applied"] += 1
+        mark_self_write()
+        return True
+    res["failed"] += 1
+    return False
+
+
+def _restore_recycle_bin(res: dict[str, Any]) -> bool:
+    """從 system_icons_backup.json 還原資源回收桶原始圖示設定。"""
+    cur = read_recycle_bin_icons()
+    if cur is None:
+        return False
+    res["total"] += 1
+    cur_ours = any(is_ours(parse_icon_location(cur.get(k))[0]) for k in ("", "empty", "full"))
+    if not cur_ours:
+        res["untouched"] += 1
+        return False
+    sys_bk = _load_system_icons_backup()
+    orig = sys_bk.get("recycle_bin")
+    if not isinstance(orig, dict):
+        res["no_backup"] += 1
+        return False
+    if write_recycle_bin_icons(orig) == "ok":
+        res["restored"] += 1
+        mark_self_write()
+        return True
+    res["failed"] += 1
+    return False
 
 
 def make_key(scope: str, params: dict[str, float], sig: str) -> str:
@@ -1035,10 +1247,13 @@ def apply_scope(scope: str, params: dict[str, Any], notify: bool = True, sources
         else:
             res["failed"] += 1
             cache[it.ico_name] = key
+    rb_applied = False
+    if scope == "desktop" and (not sources or S.SOURCE_USER in sources):
+        rb_applied = _apply_recycle_bin(clamped, cache, res, R)
     save_cache(cache)
     _prog(done=len(plan), total=len(plan))
     mark_self_write()
-    if notify and res["applied"]:
+    if notify and (res["applied"] or rb_applied):
         RT.notify_shell()
     return res
 
@@ -1077,7 +1292,8 @@ def restore_scope(scope: str, notify: bool = True, sources: tuple[str, ...] | No
             res["no_backup"] += 1
             continue
         try:
-            shutil.copy2(src, it.path)
+            with _writable_file(it.path):
+                shutil.copy2(src, it.path)
             res["restored"] += 1
             RT._queue_shell_refresh(it.path)
         except PermissionError:
@@ -1087,6 +1303,8 @@ def restore_scope(scope: str, notify: bool = True, sources: tuple[str, ...] | No
         except Exception:
             res["failed"] += 1
         mark_self_write()
+    if scope == "desktop" and (not sources or S.SOURCE_USER in sources):
+        _restore_recycle_bin(res)
     if notify:
         RT.notify_shell()
     return res

@@ -162,6 +162,7 @@ def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(R, "render_ico", fake_render)
     monkeypatch.setattr(SM, "read_shortcut", fake_read)
     monkeypatch.setattr(SM, "write_shortcut_icon", fake_write)
+    monkeypatch.setattr(SM, "read_recycle_bin_icons", lambda: None)
     real_extract = SM.extract_icon_256
     monkeypatch.setattr(SM, "extract_icon_256", fake_extract)
 

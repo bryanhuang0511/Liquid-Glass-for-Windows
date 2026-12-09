@@ -2,6 +2,14 @@
 
 All notable changes to **Liquid Glass for Windows** will be documented in this file.
 
+## [v3.0.1] - 2026-12-10
+### Added
+- **Desktop Recycle Bin Dual-State Liquid Glass Support (`liquid_glass/shortcut_manager.py`, `liquid_glass/runtime.py`)**: Added native support for the Windows Recycle Bin virtual desktop icon via `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\DefaultIcon`. Extracts 256px `empty` and `full` icons (`imageres.dll,-55` / `-54`), renders separate `RecycleBin_empty_framed_glass.ico` and `RecycleBin_full_framed_glass.ico` assets, appends `,0` for Windows 11 live state switching, triggers `SHUpdateRecycleBinIcon()` on shell refresh, backs up original values in `Original_Shortcuts_Backup/system_icons_backup.json`, enforces glass-on-glass guards, and restores cleanly.
+- **Expanded Automated Tests (`tests/test_shortcuts.py`, `tests/conftest.py`)**: Expanded automated verification to `97` test cases covering Recycle Bin apply/cache/param re-render/restore, glass-on-glass guard, read-only shortcut preservation, and target-stable `source_signature()` caching.
+
+### Fixed
+- **Read-Only Shortcut Compatibility & Target-Based Cache Stability (`liquid_glass/shortcut_manager.py`)**: Added `_writable_file()` context manager to temporarily lift and restore the Windows Read-Only attribute during apply and restore—allowing shortcuts locked read-only (e.g., to prevent third-party apps from overwriting icons on cold start) to be managed seamlessly without permission errors. Updated `source_signature()` to key off the existing icon resource or target executable rather than `.lnk` `mtime` alone, preventing redundant re-renders when shortcut timestamps change.
+
 ## [v3.0.0] - 2026-11-20
 ### Changed
 - **Zero-Warning Control Center & Auto-Setup Onboarding (`ui/index.html`, `liquid_glass/web_api.py`, `main.py`)**: Removed redundant admin/advisory warning banners. When Windhawk is absent, the app defaults seamlessly to Desktop-only mode and guides users in 2 clicks (`⬇️ 下載 Windhawk` + `✨ 我已安裝，自動偵測並設定模組`) with 5-second background detection, custom `windhawk.exe` path picker, and automatic UAC elevation (`--setup-windhawk`) for Standard Windhawk installs.

@@ -4,6 +4,7 @@ from __future__ import annotations
 import builtins
 import json
 import os
+import stat
 import time
 
 import pytest
@@ -631,3 +632,116 @@ def test_url_wide_section_decode_and_repair(env, tmp_path, monkeypatch):
         monkeypatch.setattr(SM, "write_any_shortcut", lambda path, ico: (calls.append(path) or "ok"))
         SM.run_batch("apply", ["desktop"], S.default_config())
         assert calls == [u]
+
+
+def test_recycle_bin_apply_cache_param_change_and_restore(env, monkeypatch):
+    unlock_legacy_scopes(monkeypatch)
+    reg = {
+        "": r"%SystemRoot%\System32\imageres.dll,-55",
+        "empty": r"%SystemRoot%\System32\imageres.dll,-55",
+        "full": r"%SystemRoot%\System32\imageres.dll,-54",
+    }
+    monkeypatch.setattr(SM, "read_recycle_bin_icons", lambda: dict(reg))
+
+    def fake_write_rb(vals):
+        reg.update(vals)
+        return "ok"
+
+    monkeypatch.setattr(SM, "write_recycle_bin_icons", fake_write_rb)
+    monkeypatch.setattr(SM, "extract_icon_location_256", lambda loc, idx=0: R.sample_icons()[abs(int(idx)) % 3])
+
+    cfg = S.default_config()
+    res1 = SM.run_batch("apply", ["desktop"], cfg)[0]
+    assert res1["applied"] == 1
+    assert res1["backed_up"] == 1
+    assert env.calls["render"] == 2
+    assert env.calls["notify"] == 1
+    empty_ico = os.path.join(RT.ICON_VAULT_DIR, "RecycleBin_empty_framed_glass.ico")
+    full_ico = os.path.join(RT.ICON_VAULT_DIR, "RecycleBin_full_framed_glass.ico")
+    assert os.path.exists(empty_ico) and os.path.exists(full_ico)
+    assert reg[""] == f"{empty_ico},0"
+    assert reg["empty"] == f"{empty_ico},0"
+    assert reg["full"] == f"{full_ico},0"
+
+    bk = json.load(open(os.path.join(RT.BACKUP_DIR, "system_icons_backup.json"), encoding="utf-8"))
+    assert bk["recycle_bin"]["full"].endswith(",-54")
+
+    # Simulate Windows Explorer syncing (default) to full state when Recycle Bin is non-empty
+    reg[""] = reg["full"]
+    res2 = SM.run_batch("apply", ["desktop"], cfg)[0]
+    assert res2["applied"] == 0 and res2["unchanged"] == 1
+    assert env.calls["render"] == 2
+
+    cfg["desktop"]["opacity"] = 0.75
+    res3 = SM.run_batch("apply", ["desktop"], cfg)[0]
+    assert res3["applied"] == 1
+    assert env.calls["render"] == 4
+
+    res4 = SM.run_batch("restore", ["desktop"], cfg)[0]
+    assert res4["restored"] == 1
+    assert reg["empty"].endswith(",-55") and reg["full"].endswith(",-54")
+    assert env.calls["notify"] == 3
+
+
+def test_recycle_bin_glass_on_glass_guard(env, monkeypatch):
+    unlock_legacy_scopes(monkeypatch)
+    reg = {
+        "": os.path.join(RT.ICON_VAULT_DIR, "RecycleBin_empty_framed_glass.ico") + ",0",
+        "empty": os.path.join(RT.ICON_VAULT_DIR, "RecycleBin_empty_framed_glass.ico") + ",0",
+        "full": os.path.join(RT.ICON_VAULT_DIR, "RecycleBin_full_framed_glass.ico") + ",0",
+    }
+    monkeypatch.setattr(SM, "read_recycle_bin_icons", lambda: dict(reg))
+    res = SM.run_batch("apply", ["desktop"], S.default_config())[0]
+    assert res["no_backup"] == 1 and res["applied"] == 0 and env.calls["render"] == 0
+
+
+def test_readonly_shortcut_preserved_on_apply_and_restore(env, monkeypatch):
+    unlock_legacy_scopes(monkeypatch)
+    lnk = os.path.join(env.home, "Desktop", "Gemini.lnk")
+    env.mk(lnk, target="C:/Gemini.exe")
+    os.chmod(lnk, stat.S_IREAD)
+    try:
+        def ro_write(path, ico):
+            with SM._writable_file(path):
+                with open(path, encoding="utf-8") as handle:
+                    data = json.load(handle)
+                data["icon"] = ico
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(data, handle)
+            return "ok"
+
+        monkeypatch.setattr(SM, "write_shortcut_icon", ro_write)
+        res_apply = SM.run_batch("apply", ["desktop"], S.default_config())[0]
+        assert res_apply["applied"] == 1 and res_apply["denied"] == 0
+        assert not (os.stat(lnk).st_mode & stat.S_IWRITE)
+        assert json.load(open(lnk, encoding="utf-8"))["icon"].endswith("_framed_glass.ico")
+
+        res_restore = SM.run_batch("restore", ["desktop"], S.default_config())[0]
+        assert res_restore["restored"] == 1 and res_restore["denied"] == 0
+        assert not (os.stat(lnk).st_mode & stat.S_IWRITE)
+        assert json.load(open(lnk, encoding="utf-8"))["icon"] == ""
+    finally:
+        try:
+            os.chmod(lnk, stat.S_IWRITE | stat.S_IREAD)
+        except OSError:
+            pass
+
+
+def test_source_signature_stable_when_shortcut_mtime_changes(env, tmp_path, monkeypatch):
+    unlock_legacy_scopes(monkeypatch)
+    target_exe = tmp_path / "Gemini.exe"
+    target_exe.write_bytes(b"MZ_FAKE_GEMINI_BIN")
+    lnk = os.path.join(env.home, "Desktop", "Gemini.lnk")
+    env.mk(lnk, target=str(target_exe))
+
+    cfg = S.default_config()
+    res1 = SM.run_batch("apply", ["desktop"], cfg)[0]
+    assert res1["applied"] == 1 and env.calls["render"] == 1
+
+    # Simulate Gemini cold-start overwriting shortcut icon and advancing mtime without changing Gemini.exe
+    time.sleep(0.02)
+    env.mk(lnk, target=str(target_exe), icon="")
+    res2 = SM.run_batch("apply", ["desktop"], cfg)[0]
+    assert res2["applied"] == 1
+    assert env.calls["render"] == 1
+    assert json.load(open(lnk, encoding="utf-8"))["icon"].endswith("_framed_glass.ico")

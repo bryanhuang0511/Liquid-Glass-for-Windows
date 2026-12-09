@@ -160,6 +160,7 @@ BASE_DIR = os.environ.get("LGFW_BASE_DIR") or os.environ.get("LGIC_BASE_DIR") or
 
 ICON_VAULT_DIR = os.path.join(BASE_DIR, "IconVault")
 BACKUP_DIR = os.path.join(BASE_DIR, "Original_Shortcuts_Backup")
+SYSTEM_ICONS_BACKUP_PATH = os.path.join(BACKUP_DIR, "system_icons_backup.json")
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 CACHE_PATH = os.path.join(ICON_VAULT_DIR, "_render_cache.json")
 ADMIN_RESULT_PATH = os.path.join(BASE_DIR, "admin_last_result.json")
@@ -244,6 +245,10 @@ def notify_shell() -> None:
             pass
     try:
         shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+    except Exception:
+        pass
+    try:
+        shell32.SHUpdateRecycleBinIcon()
     except Exception:
         pass
     try:
