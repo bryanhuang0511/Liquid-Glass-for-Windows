@@ -177,6 +177,23 @@ def test_parse_startup_scope_and_webview_storage_path(env, monkeypatch):
     assert TC._webview_storage_path() == "C:\\tmp\\.webview_profile_admin"
 
 
+def test_ui_url_with_cache_bust_tracks_content_and_resolves_relative(tmp_path):
+    from urllib.parse import urljoin
+
+    sample = tmp_path / "index.html"
+    sample.write_text("<html><title>v1</title></html>", encoding="utf-8")
+    url1 = TC._ui_url_with_cache_bust(str(sample))
+    assert url1.startswith(f"{sample}?v=")
+    tok1 = url1.split("?v=", 1)[1]
+    assert len(tok1) == 12
+    assert urljoin("http://127.0.0.1:42001/", os.path.relpath(url1, os.path.dirname(url1))) == f"http://127.0.0.1:42001/index.html?v={tok1}"
+
+    sample.write_text("<html><title>v2</title></html>", encoding="utf-8")
+    url2 = TC._ui_url_with_cache_bust(str(sample))
+    assert url2 != url1
+    assert len(url2.split("?v=", 1)[1]) == 12
+
+
 def test_api_relaunch_admin_and_focus(env, monkeypatch):
     calls = []
 
@@ -216,6 +233,8 @@ def test_ui_html_is_desktop_standalone_without_windhawk_card(env):
         "adminPill",
         "adminBanner",
         "btnRelaunchAdmin",
+        "btnTheme",
+        "data-theme",
         "chkLogonTask",
         "selDelay",
         "set_logon_task",

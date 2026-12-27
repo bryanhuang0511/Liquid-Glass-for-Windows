@@ -8,6 +8,7 @@ Functionality:
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import os
 import subprocess
@@ -96,6 +97,18 @@ def _webview_storage_path() -> str:
     return (RT.PROFILE_DIR + "_admin") if RT.is_admin() else RT.PROFILE_DIR
 
 
+def _ui_url_with_cache_bust(path: str | None = None) -> str:
+    """為本地 UI 路徑加上內容雜湊查詢參數，避免 WebView2 固定埠快取讀到舊版 HTML。"""
+    target = path or RT.UI_HTML_PATH
+    token = S.VERSION
+    try:
+        with open(target, "rb") as handle:
+            token = hashlib.sha256(handle.read()).hexdigest()[:12]
+    except OSError:
+        pass
+    return f"{target}?v={token}"
+
+
 class LiquidGlassApp:
     """管理設定持久化與 PyWebView 控制中心視窗生命週期。"""
 
@@ -145,13 +158,13 @@ class LiquidGlassApp:
 
         kw = dict(
             title=f"{RT.APP_TITLE} v{S.VERSION}（桌面獨立版）",
-            url=RT.UI_HTML_PATH,
-            width=740,
-            height=840,
-            min_size=(620, 620),
+            url=_ui_url_with_cache_bust(),
+            width=760,
+            height=790,
+            min_size=(640, 660),
             resizable=True,
             js_api=api,
-            background_color="#080b1a",
+            background_color="#050914",
         )
         try:
             self.window = webview.create_window(hidden=True, **kw)
