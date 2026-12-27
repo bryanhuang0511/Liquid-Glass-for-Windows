@@ -2,7 +2,7 @@
 param(
     [switch]$OneFile,
     [switch]$PackageZip,
-    [string]$Version = "3.0.1",
+    [string]$Version = "4.0.0",
     [string]$Python = ""
 )
 
@@ -20,45 +20,20 @@ Get-Process -Name LiquidGlassForWindows, LiquidGlassIconCenter -ErrorAction Sile
 Start-Sleep -Milliseconds 400
 
 Write-Host "== [2/6] Verify Python environment ($Python) =="
-& $Python -c "import webview, PIL, numpy, pystray, liquid_glass.web_api; print('imports ok')"
+& $Python -c "import webview, PIL, numpy, liquid_glass.web_api; print('imports ok')"
 if ($LASTEXITCODE -ne 0) { throw "Python import check failed." }
 
-Write-Host "== [3/6] Clean previous build / dist folders & stage prebuilt Windhawk DLLs =="
+Write-Host "== [3/6] Clean previous build / dist folders =="
 Remove-Item -Recurse -Force .\build, .\dist -ErrorAction SilentlyContinue
-$stagePy = @'
-import os, shutil
-from liquid_glass import windhawk_bridge as WB
-pdir = os.path.join("windhawk", "prebuilt")
-os.makedirs(pdir, exist_ok=True)
-paths = WB.resolve_windhawk_paths(scope="taskbar")
-if os.path.exists(paths["compiler_clang"]) and os.path.exists(paths["windhawk_lib"]):
-    for sc, spec in WB.MOD_SPECS.items():
-        sc_paths = WB.resolve_windhawk_paths(scope=sc)
-        cpp = WB.find_source_cpp(scope=sc)
-        comp = WB.compile_mod(sc_paths, cpp, scope=sc)
-        if not comp.get("ok"):
-            raise SystemExit(f"Prebuilt compile failed for {sc}: {comp}")
-        shutil.copy2(comp["dll_path"], os.path.join(pdir, spec["mod_id"] + ".dll"))
-    comp_bin = os.path.join(os.path.dirname(os.path.dirname(paths["compiler_clang"])), "x86_64-w64-mingw32", "bin")
-    for src_name, dst_name in WB.RUNTIME_LIB_PAIRS:
-        src_p = os.path.join(comp_bin, src_name)
-        if os.path.exists(src_p):
-            shutil.copy2(src_p, os.path.join(pdir, dst_name))
-    print("Prebuilt Windhawk mods staged:", sorted(os.listdir(pdir)))
-'@
-& $Python -c $stagePy
-if ($LASTEXITCODE -ne 0) { throw "Failed to stage prebuilt Windhawk mods." }
 
 if ($OneFile) {
     Write-Host "== [4/6] PyInstaller --onefile build =="
     & $Python -m PyInstaller --noconfirm --clean --onefile --noconsole `
         --icon="assets\app.ico" `
         --add-data "ui;ui" `
-        --add-data "windhawk;windhawk" `
         --add-data "assets;assets" `
         --hidden-import liquid_glass.specs --hidden-import liquid_glass.runtime `
-        --hidden-import liquid_glass.renderer --hidden-import liquid_glass.windhawk_bridge `
-        --hidden-import liquid_glass.shortcut_manager --hidden-import liquid_glass.desktop_watcher `
+        --hidden-import liquid_glass.renderer --hidden-import liquid_glass.shortcut_manager `
         --hidden-import liquid_glass.tray_controller --hidden-import liquid_glass.web_api `
         --exclude-module psutil --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy `
         --name="LiquidGlassForWindows" `
@@ -99,10 +74,10 @@ if ($PackageZip) {
     Copy-Item -Force (Join-Path $distSrc "LiquidGlassForWindows.exe") $stageApp
     Copy-Item -Recurse -Force (Join-Path $distSrc "_internal") (Join-Path $stageApp "_internal")
 
-    foreach ($folder in @("ui", "windhawk", "assets")) {
+    foreach ($folder in @("ui", "assets")) {
         Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $folder) (Join-Path $stageApp $folder)
     }
-    foreach ($file in @("config.example.json", "LICENSE", "README.md")) {
+    foreach ($file in @("config.example.json", "setup_desktop_login_task.ps1", "LICENSE", "README.md")) {
         if (Test-Path (Join-Path $PSScriptRoot $file)) {
             Copy-Item -Force (Join-Path $PSScriptRoot $file) $stageApp
         }

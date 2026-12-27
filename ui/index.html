@@ -1,1523 +1,583 @@
 <!DOCTYPE html>
-
 <html lang="zh-TW">
-
 <head>
-
 <meta charset="UTF-8">
-
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
 <title>Liquid Glass for Windows</title>
-
 <style>
-
-  /* v1.3.2：全部移除 filter:blur / backdrop-filter（背景是靜態的，不需要 GPU 每幀重算），改靜態漸層 */
-
   :root {
-
     --bg: #080b1a;
-
     --ink: #f4f8ff;
-
-    --ink-dim: rgba(226, 236, 255, 0.74);
-
-    --ink-muted: rgba(200, 216, 245, 0.50);
-
+    --ink-dim: rgba(226, 236, 255, 0.78);
+    --ink-muted: rgba(200, 216, 245, 0.54);
     --accent: #60a5fa;
-
     --good: #34d399;
-
     --warn: #fbbf24;
-
     --danger: #f87171;
-
     --card: linear-gradient(145deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.04) 60%, rgba(255,255,255,0.07) 100%);
-
     --edge: rgba(255,255,255,0.16);
-
   }
-
   * { margin: 0; padding: 0; box-sizing: border-box; }
-
   html, body {
-
     min-height: 100%; background: var(--bg); color: var(--ink);
-
     font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft JhengHei UI', -apple-system, sans-serif;
-
     user-select: none; overflow-x: hidden;
-
   }
-
   body {
-
     background:
-
       radial-gradient(520px 340px at 8% -4%, rgba(59,130,246,0.30), transparent 70%),
-
       radial-gradient(460px 320px at 100% 22%, rgba(139,92,246,0.24), transparent 70%),
-
       radial-gradient(520px 340px at 40% 108%, rgba(6,182,212,0.20), transparent 70%),
-
       #080b1a;
-
     background-attachment: fixed;
-
   }
-
-  .wrap { max-width: 720px; margin: 0 auto; padding: 22px 22px 120px; display: flex; flex-direction: column; gap: 14px; }
-
-  .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-
+  .wrap { max-width: 700px; margin: 0 auto; padding: 20px 20px 116px; display: flex; flex-direction: column; gap: 14px; }
+  .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: 12px; }
-
   .badge-icon {
-
     width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
-
     background: linear-gradient(145deg, rgba(255,255,255,0.20), rgba(255,255,255,0.06));
-
-    border: 1px solid rgba(255,255,255,0.30); box-shadow: 0 4px 16px rgba(96,165,250,0.35), inset 0 1px 1px rgba(255,255,255,0.55);
-
+    border: 1px solid rgba(255,255,255,0.30);
+    box-shadow: 0 4px 16px rgba(96,165,250,0.35), inset 0 1px 1px rgba(255,255,255,0.55);
   }
-
   .dots { display: grid; grid-template-columns: repeat(3, 6px); gap: 4px; }
-
   .dots i { width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,0.9); }
-
-  h1 { font-size: 18px; font-weight: 700; letter-spacing: .4px; }
-
+  h1 { font-size: 18px; font-weight: 700; letter-spacing: .3px; }
   h1 small { font-size: 11px; font-weight: 600; color: var(--accent); margin-left: 6px; letter-spacing: 0; }
-
   .sub { font-size: 12px; color: var(--ink-dim); margin-top: 2px; }
+  .pills { display: flex; align-items: center; gap: 8px; }
+  .pill { font-size: 11.5px; padding: 4px 10px; border-radius: 999px; white-space: nowrap; font-weight: 600; }
+  .pill.good { background: rgba(52,211,153,0.14); border: 1px solid rgba(52,211,153,0.38); color: #6ee7b7; }
+  .pill.warn { background: rgba(251,191,36,0.14); border: 1px solid rgba(251,191,36,0.38); color: #fde68a; }
+  .pill.off  { background: rgba(148,163,184,0.14); border: 1px solid rgba(148,163,184,0.30); color: #cbd5e1; }
+  .pill-btn { cursor: pointer; font: inherit; transition: background .15s; }
+  .pill-btn:hover { filter: brightness(1.15); }
 
-  .status { font-size: 11px; padding: 4px 10px; border-radius: 20px; white-space: nowrap;
+  .card {
+    background: var(--card); border: 1px solid var(--edge); border-radius: 16px; padding: 16px 18px;
+    box-shadow: 0 10px 28px rgba(4,8,28,0.45), inset 0 1px 1px rgba(255,255,255,0.26);
+  }
+  .card-title {
+    font-size: 12px; font-weight: 700; letter-spacing: .7px; color: var(--accent); margin-bottom: 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .card-title span.note { font-weight: 500; letter-spacing: 0; color: var(--ink-muted); font-size: 11.5px; }
 
-    background: rgba(52,211,153,0.14); border: 1px solid rgba(52,211,153,0.35); color: #6ee7b7; }
-
-  .card { background: var(--card); border: 1px solid var(--edge); border-radius: 16px; padding: 16px 18px;
-
-    box-shadow: 0 10px 28px rgba(4,8,28,0.45), inset 0 1px 1px rgba(255,255,255,0.28); }
-
-  .card-title { font-size: 12px; font-weight: 700; letter-spacing: .8px; color: var(--accent); margin-bottom: 10px;
-
-    display: flex; align-items: center; justify-content: space-between; text-transform: uppercase; }
-
-  .card-title span.note { text-transform: none; font-weight: 500; letter-spacing: 0; color: var(--ink-muted); }
-
-  /* 分頁 */
-
-  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-
-  @media (max-width: 640px) { .tabs { grid-template-columns: repeat(2, 1fr); } }
-
-  .tab { cursor: pointer; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--edge); background: rgba(255,255,255,0.05);
-
-    color: var(--ink); text-align: left; transition: background .15s, border-color .15s; font: inherit; }
-
-  .tab:hover { background: rgba(255,255,255,0.10); }
-
-  .tab.active { background: linear-gradient(145deg, rgba(96,165,250,0.30), rgba(96,165,250,0.12)); border-color: rgba(147,197,253,0.65);
-
-    box-shadow: 0 0 0 1px rgba(147,197,253,0.25), 0 6px 18px rgba(59,130,246,0.28); }
-
-  .tab.experimental { border-style: dashed; border-color: rgba(167,139,250,0.42); }
-
-  .tab.experimental.active { border-style: solid; border-color: rgba(196,181,253,0.78);
-
-    background: linear-gradient(145deg, rgba(139,92,246,0.28), rgba(96,165,250,0.14));
-
-    box-shadow: 0 0 0 1px rgba(196,181,253,0.28), 0 6px 18px rgba(139,92,246,0.25); }
-
-  .tab.locked { cursor: not-allowed; opacity: 0.42; background: rgba(255,255,255,0.02); border-color: rgba(255,255,255,0.06);
-
-    pointer-events: none; user-select: none; box-shadow: none; }
-
-  .tab.optional-off { border-style: dashed; border-color: rgba(148,163,184,0.30); background: rgba(255,255,255,0.03); }
-
-  .tab.optional-off b { color: #cbd5e1; }
-
-  .tab.optional-off span { color: var(--ink-muted); }
-
-  .opt-banner { display: none; margin-top: 10px; padding: 11px 13px; border-radius: 12px;
-
-    background: rgba(59,130,246,0.10); border: 1px solid rgba(96,165,250,0.34); font-size: 12px; line-height: 1.55; color: #dbeafe; }
-
-  .opt-banner.show { display: block; }
-
-  .opt-banner-head { font-weight: 700; color: #93c5fd; margin-bottom: 4px; }
-
-  .opt-banner-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-
-  .opt-code { user-select: text; padding: 3px 9px; border-radius: 7px; background: rgba(15,23,42,0.75);
-
-    border: 1px solid rgba(255,255,255,0.14); font-family: Consolas, monospace; font-size: 11.5px; color: #93c5fd; }
-
-  .advisory-box { display: none; margin-top: 10px; padding: 9px 12px; border-radius: 11px;
-
-    background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.28); font-size: 11.8px; line-height: 1.52; color: #fde68a; }
-
-  .advisory-box.show { display: block; }
-
-  .tab b { display: block; font-size: 14px; }
-
-  .tab span { display: block; font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
-
-  .eng-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 12px; font-size: 12px; margin-top: 8px; }
-
-  .eng-item { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 8px 10px; }
-
-  .eng-item b { display: block; font-size: 11px; color: var(--ink-muted); margin-bottom: 2px; font-weight: 500; }
-
-  .eng-item span { color: var(--ink); font-weight: 600; font-size: 12.5px; }
-
-  .eng-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; text-transform: none; }
-
-  .eng-pill.on { background: rgba(52,211,153,0.16); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.35); }
-
-  .eng-pill.off { background: rgba(148,163,184,0.14); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.26); }
-
-  .scope-sum { font-size: 12.5px; color: var(--ink-dim); line-height: 1.5; }
-
-  .scope-sum b { color: var(--ink); }
-
-  /* 預覽 */
+  .admin-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 11px 14px; border-radius: 14px;
+    background: rgba(251,191,36,0.10); border: 1px solid rgba(251,191,36,0.32);
+    font-size: 12.2px; color: #fde68a; line-height: 1.5;
+  }
+  .admin-banner.show { display: flex; }
 
   .pv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-
-  @media (max-width: 600px) { .pv-grid { grid-template-columns: 1fr; } }
-
+  @media (max-width: 580px) { .pv-grid { grid-template-columns: 1fr; } }
   .pv-box { border-radius: 12px; border: 1px solid rgba(255,255,255,0.10); padding: 12px 10px 8px; background: rgba(8,12,28,0.55); }
-
-  .pv-row { display: flex; align-items: center; justify-content: space-around; gap: 6px; min-height: 120px; }
-
-  .pv-row.small { min-height: 72px; }
-
+  .pv-row { display: flex; align-items: center; justify-content: space-around; gap: 6px; min-height: 116px; }
+  .pv-row.small { min-height: 76px; }
   .pv-row img { display: block; }
-
   .pv-cap { font-size: 11px; color: var(--ink-muted); text-align: center; margin-top: 6px; }
-
-  /* 實際尺寸的情境底 */
-
   .ctx-desktop { background: linear-gradient(135deg, #1e3a5f 0%, #3b2a6b 55%, #14323f 100%); border-radius: 10px; }
+  .pv-loading { opacity: .38; }
 
-  .ctx-startmenu { background: rgba(34, 38, 54, 0.92); border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); }
-
-  .ctx-taskbar { background: rgba(26, 28, 38, 0.96); border-radius: 18px; border: 1px solid rgba(255,255,255,0.12); padding: 0 10px; }
-
-  .pv-loading { opacity: .35; }
-
-  /* 滑桿 */
-
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
-
-  .row:last-child { border-bottom: none; }
-
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+  .row:last-child { border-bottom: none; padding-bottom: 2px; }
+  .row:first-of-type { padding-top: 2px; }
   .lbl { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-
-  .lbl b { font-size: 13px; font-weight: 500; }
-
-  .lbl small { font-size: 11px; color: var(--ink-muted); }
-
+  .lbl b { font-size: 13px; font-weight: 600; }
+  .lbl small { font-size: 11.5px; color: var(--ink-muted); line-height: 1.45; }
   .sl { display: flex; align-items: center; gap: 10px; width: 240px; flex-shrink: 0; }
-
   input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 5px; border-radius: 4px; background: rgba(255,255,255,0.16); outline: none; }
-
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; cursor: pointer;
-
-    box-shadow: 0 0 10px rgba(255,255,255,0.7), 0 2px 4px rgba(0,0,0,0.4); }
-
-  .val { font-size: 12px; font-weight: 600; color: var(--accent); min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
-
-  /* 開關 */
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; cursor: pointer;
+    box-shadow: 0 0 10px rgba(255,255,255,0.7), 0 2px 4px rgba(0,0,0,0.4);
+  }
+  .val { font-size: 12px; font-weight: 600; color: var(--accent); min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
 
   .switch { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
-
   .switch input { opacity: 0; width: 0; height: 0; }
-
-  .knob { position: absolute; inset: 0; cursor: pointer; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); border-radius: 24px; transition: .25s; }
-
-  .knob:before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .25s; box-shadow: 0 2px 6px rgba(0,0,0,0.4); }
-
+  .knob { position: absolute; inset: 0; cursor: pointer; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.22); border-radius: 24px; transition: .22s; }
+  .knob:before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .22s; box-shadow: 0 2px 6px rgba(0,0,0,0.4); }
   .switch input:checked + .knob { background: linear-gradient(135deg, #60a5fa, #3b82f6); border-color: #93c5fd; }
-
   .switch input:checked + .knob:before { transform: translateX(20px); }
-
   .switch input:disabled + .knob { opacity: .4; cursor: not-allowed; }
 
-  /* 按鈕 */
+  select.sel {
+    background: rgba(15,23,42,0.85); color: var(--ink); border: 1px solid rgba(255,255,255,0.20);
+    border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 12px; outline: none; cursor: pointer;
+  }
+  .ctl-group { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 
-  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btn {
+    cursor: pointer; border: 1px solid var(--edge); background: rgba(255,255,255,0.07); color: var(--ink);
+    border-radius: 10px; padding: 8px 14px; font: inherit; font-size: 12.5px; font-weight: 600;
+    transition: background .15s, border-color .15s, transform .08s;
+  }
+  .btn:hover:not(:disabled) { background: rgba(255,255,255,0.13); border-color: rgba(255,255,255,0.32); }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-sm { padding: 5px 11px; font-size: 11.8px; border-radius: 8px; }
+  .btn-primary {
+    background: linear-gradient(135deg, #3b82f6, #2563eb); border-color: rgba(147,197,253,0.65); color: #fff;
+    box-shadow: 0 4px 16px rgba(37,99,235,0.35);
+  }
+  .btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, #60a5fa, #3b82f6); }
+  .btn-warn {
+    background: rgba(251,191,36,0.16); border-color: rgba(251,191,36,0.48); color: #fde68a;
+  }
+  .btn-warn:hover:not(:disabled) { background: rgba(251,191,36,0.24); }
+  .btn-danger {
+    background: rgba(248,113,113,0.12); border-color: rgba(248,113,113,0.36); color: #fecaca;
+  }
+  .btn-danger:hover:not(:disabled) { background: rgba(248,113,113,0.22); }
 
-  .btns.one { grid-template-columns: 1fr; }
+  .info-box {
+    padding: 11px 13px; border-radius: 12px;
+    background: rgba(59,130,246,0.09); border: 1px solid rgba(96,165,250,0.28);
+    font-size: 12px; line-height: 1.55; color: #dbeafe;
+  }
+  .info-box code {
+    font-family: Consolas, monospace; font-size: 11.5px; color: #93c5fd;
+    background: rgba(15,23,42,0.7); padding: 1px 6px; border-radius: 5px; user-select: text;
+  }
+  .info-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 
-  .btn { padding: 11px 16px; border-radius: 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid transparent;
-
-    display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform .15s, box-shadow .15s, background .15s; color: #fff; }
-
-  .btn:disabled { opacity: .5; cursor: not-allowed; transform: none !important; }
-
-  body.busy .btn:disabled { cursor: progress; }
-
-  .btn.primary { background: linear-gradient(135deg, rgba(96,165,250,0.88), rgba(59,130,246,0.96)); box-shadow: 0 4px 16px rgba(59,130,246,0.35), inset 0 1px 1px rgba(255,255,255,0.45); }
-
-  .btn.primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(59,130,246,0.55), inset 0 1px 1px rgba(255,255,255,0.6); }
-
-  .btn.ghost { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.18); }
-
-  .btn.ghost:hover:not(:disabled) { background: rgba(255,255,255,0.14); }
-
-  .btn.danger { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.38); color: #fca5a5; }
-
-  .btn.danger:hover:not(:disabled) { background: rgba(239,68,68,0.26); }
-
-  .link { background: none; border: none; color: var(--ink-muted); font: inherit; font-size: 11px; cursor: pointer; text-decoration: underline; }
-
-  .hint { font-size: 11.5px; color: var(--warn); margin-top: 8px; display: none; }
-
-  /* 進度與提示 */
-
-  .progress { position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%); width: min(560px, calc(100% - 44px)); display: none; z-index: 90;
-
-    background: rgba(15,23,42,0.96); border: 1px solid rgba(255,255,255,0.2); border-radius: 14px; padding: 10px 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-
-  .progress.show { display: block; }
-
-  .progress .t { font-size: 12px; color: var(--ink-dim); margin-bottom: 6px; display: flex; justify-content: space-between; }
-
-  .bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; }
-
-  .bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #60a5fa, #a78bfa); transition: width .2s; }
-
-  .life-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-
-  @media (max-width: 600px) { .life-grid { grid-template-columns: 1fr; } }
-
-  .life-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; border-radius: 12px;
-
-    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); }
-
-  .life-item .lbl b { font-size: 12.5px; }
-
-  .life-item .lbl small { font-size: 11px; }
-
-  .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%) translateY(40px); max-width: min(640px, calc(100% - 44px));
-
-    background: rgba(15,23,42,0.96); border: 1px solid rgba(255,255,255,0.2); color: var(--ink); font-size: 13px; padding: 10px 20px; border-radius: 22px;
-
-    box-shadow: 0 10px 30px rgba(0,0,0,0.5); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 100; line-height: 1.45; text-align: center; }
-
-  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
-
-  /* 頂端非強制管理員重啟橫幅（WizTree 風格） */
-
-  .status-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-
-  .admin-pill { display: none; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 999px;
-
-    background: rgba(52,211,153,0.14); border: 1px solid rgba(52,211,153,0.38); color: #6ee7b7; white-space: nowrap; }
-
-  .admin-pill.show { display: inline-flex; }
-
-  .elevate-bar { display: none; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 14px; border-radius: 14px;
-
-    background: linear-gradient(135deg, rgba(251,191,36,0.12), rgba(245,158,11,0.06)); border: 1px solid rgba(251,191,36,0.36);
-
-    box-shadow: 0 6px 20px rgba(0,0,0,0.22); }
-
-  .elevate-bar.show { display: flex; flex-wrap: wrap; }
-
-  .btn-elevate { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; cursor: pointer;
-
-    background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.24); color: var(--ink); font-size: 13px; font-weight: 600;
-
-    white-space: nowrap; transition: background .15s, border-color .15s, transform .1s; }
-
-  .btn-elevate:hover:not(:disabled) { background: rgba(255,255,255,0.16); border-color: rgba(251,191,36,0.65); }
-
-  .btn-elevate:active:not(:disabled) { transform: scale(0.98); }
-
-  .btn-elevate:disabled { opacity: .6; cursor: wait; }
-
-  .elevate-warn { flex: 0 0 auto; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; }
-
-  .elevate-msg { flex: 1; min-width: 240px; font-size: 12.5px; line-height: 1.48; color: #fde68a; }
-
-  .wl-box { width: 100%; min-height: 62px; resize: vertical; border-radius: 11px; padding: 9px 11px;
-    background: rgba(15,23,42,0.72); border: 1px solid rgba(255,255,255,0.16); color: var(--ink);
-    font: 12.5px/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; outline: none; margin-bottom: 10px; }
-  .wl-box:focus { border-color: rgba(96,165,250,0.75); box-shadow: 0 0 0 2px rgba(96,165,250,0.18); }
-
+  .dock {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    background: rgba(8,11,26,0.94); border-top: 1px solid rgba(255,255,255,0.14);
+    padding: 12px 20px;
+  }
+  .dock-inner { max-width: 700px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+  .dock-btns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .dock-btns .btn-primary { flex: 1; min-width: 170px; padding: 10px 16px; font-size: 13.5px; }
+  .dock-btns .btn-restore { padding: 10px 16px; font-size: 13px; }
+  .prog-wrap { display: none; align-items: center; gap: 10px; font-size: 11.5px; color: var(--ink-dim); }
+  .prog-wrap.show { display: flex; }
+  .prog-bar { flex: 1; height: 5px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #60a5fa, #34d399); transition: width .15s; }
+  .toast { font-size: 12px; color: var(--ink-dim); min-height: 18px; line-height: 1.4; }
+  .toast.good { color: #6ee7b7; }
+  .toast.warn { color: #fde68a; }
+  .toast.err  { color: #fca5a5; }
 </style>
-
 </head>
-
 <body>
-
 <div class="wrap">
+  <div class="header">
+    <div class="brand">
+      <div class="badge-icon"><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div>
+        <h1>Liquid Glass for Windows <small id="verBadge">v4.0.0</small></h1>
+        <div class="sub">桌面圖示獨立核心（個人／公用捷徑＋資源回收筒・開機自動補刷・零背景常駐）</div>
+      </div>
+    </div>
+    <div class="pills">
+      <span id="adminPill" class="pill off">一般權限</span>
+    </div>
+  </div>
 
-<div class="header">
+  <div id="adminBanner" class="admin-banner">
+    <span>目前為一般使用者權限：個人桌面可直接套用，但<strong>公用桌面捷徑</strong>（如 Steam、FxSound 等）與開機排程需要系統管理員權限。</span>
+    <button id="btnRelaunchAdmin" class="btn btn-sm btn-warn">以系統管理員重啟</button>
+  </div>
 
-<div class="brand">
+  <div class="card">
+    <div class="card-title">
+      <span>即時桌面預覽</span>
+      <span class="note">高透光清透本體＋內縮斜角（Rim）＋色縫捕光</span>
+    </div>
+    <div class="pv-grid">
+      <div class="pv-box">
+        <div id="pvBig" class="pv-row"></div>
+        <div class="pv-cap">細節放大（96px）</div>
+      </div>
+      <div class="pv-box">
+        <div id="pvAct" class="pv-row small ctx-desktop"></div>
+        <div class="pv-cap">桌面實際尺寸（48px）</div>
+      </div>
+    </div>
+  </div>
 
-<div class="badge-icon"><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+  <div class="card">
+    <div class="card-title">
+      <span>光學參數微調</span>
+      <button id="btnResetParams" class="btn btn-sm">重設預設值</button>
+    </div>
+    <div id="sliders"></div>
+  </div>
 
-<div>
+  <div class="card">
+    <div class="card-title">
+      <span>開機自動補刷排程（0 常駐）</span>
+      <span id="taskPill" class="pill off">讀取中…</span>
+    </div>
+    <div class="row">
+      <div class="lbl">
+        <b>開機登入後自動靜默補刷一次</b>
+        <small>登入延遲數秒以最高權限執行 <code>--apply desktop</code>（含公用桌面且免跳 UAC），補刷新增或程式更新洗掉的捷徑後立即退出，平常佔 0 MB 記憶體。</small>
+      </div>
+      <div class="ctl-group">
+        <select id="selDelay" class="sel" title="登入後延遲秒數">
+          <option value="10">延遲 10 秒</option>
+          <option value="15" selected>延遲 15 秒</option>
+          <option value="30">延遲 30 秒</option>
+        </select>
+        <label class="switch">
+          <input type="checkbox" id="chkLogonTask">
+          <span class="knob"></span>
+        </label>
+      </div>
+    </div>
+  </div>
 
-<h1>Liquid Glass for Windows<small id="ver">v3.0.1</small></h1>
-
-<div class="sub">桌面獨立核心開箱即用｜安裝 Windhawk 後自動偵測並解鎖工作列、開始功能表與通知列</div>
-
+  <div class="card">
+    <div class="card-title">
+      <span>系統整合與備份</span>
+      <span id="backupNote" class="note">已備份母本：—</span>
+    </div>
+    <div class="row">
+      <div class="lbl">
+        <b>在桌面建立本工具捷徑</b>
+        <small>需要手動補刷或還原時可直接點開，關閉視窗即乾淨結束不留常駐行程。</small>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="chkShortcut">
+        <span class="knob"></span>
+      </label>
+    </div>
+    <div class="row">
+      <div class="lbl">
+        <b>開啟本機圖示庫與備份資料夾</b>
+        <small>原始捷徑完整保存於 <code>Original_Shortcuts_Backup</code>，隨時可一鍵還原。</small>
+      </div>
+      <div class="ctl-group">
+        <button id="btnOpenVault" class="btn btn-sm">IconVault</button>
+        <button id="btnOpenBackup" class="btn btn-sm">原始備份</button>
+      </div>
+    </div>
+  </div>
 </div>
 
+<div class="dock">
+  <div class="dock-inner">
+    <div id="progWrap" class="prog-wrap">
+      <span id="progText">處理中…</span>
+      <div class="prog-bar"><div id="progFill" class="prog-fill"></div></div>
+    </div>
+    <div class="dock-btns">
+      <button id="btnApply" class="btn btn-primary">✨ 套用桌面液態玻璃</button>
+      <button id="btnRestore" class="btn btn-restore">↩ 還原桌面原生圖示</button>
+      <button id="btnAdminRetry" class="btn btn-warn" style="display:none;">🔐 提權處理公用桌面</button>
+    </div>
+    <div id="toast" class="toast">就緒</div>
+  </div>
 </div>
-
-<div class="status-wrap">
-
-<span class="admin-pill" id="adminPill">🛡️ 系統管理員權限</span>
-
-<div class="status" id="status">檢測中…</div>
-
-</div>
-
-</div>
-
-<div class="tabs" id="tabs"></div>
-
-<div class="card" style="padding:12px 16px" aria-label="常駐與退出開關">
-
-<div class="card-title" style="margin-bottom:8px"><span>常駐與退出開關</span><span class="note">關閉視窗預設縮小常駐通知區（維持效果、不佔工作列）；僅退出整個程式時套用還原</span></div>
-
-<div class="life-grid">
-
-<div class="life-item" id="exitOnCloseRow"><div class="lbl"><b>關閉視窗直接結束程式</b><small>關閉（預設）時縮小常駐系統匣通知區</small></div><label class="switch"><input type="checkbox" id="swExitOnClose"><span class="knob"></span></label></div>
-
-<div class="life-item" id="restoreOnExitRow"><div class="lbl"><b>完全退出時自動還原即時外觀</b><small>僅從系統匣關閉整個程式時才回復原廠圖示</small></div><label class="switch"><input type="checkbox" id="swRestoreOnExit"><span class="knob"></span></label></div>
-
-</div>
-
-</div>
-
-<div class="card">
-
-<div class="scope-sum" id="scopeSum"></div>
-
-<div class="opt-banner" id="whSetupBox" role="region" aria-label="啟用 Windhawk 擴充">
-
-<div class="opt-banner-head">✨ 啟用工作列／開始功能表／通知列即時霧透</div>
-
-<div style="line-height:1.65">
-桌面區目前已可獨立使用。若希望工作列、開始功能表與通知列也套用液態玻璃，請先下載並安裝 <b>Windhawk</b>，完成後點選「我已安裝，自動偵測並設定模組」（或留著本視窗等數秒自動偵測），軟體將自動為你完成全部模組配置與啟用。
-</div>
-
-<div class="opt-banner-actions">
-
-<button class="btn primary" id="btnOpenWhSite" type="button" style="padding:8px 14px;font-size:12.5px">⬇️ 下載 Windhawk</button>
-
-<button class="btn ghost" id="btnAutoSetupWh" type="button" style="padding:8px 14px;font-size:12.5px">✨ 我已安裝，自動偵測並設定模組</button>
-
-<button class="btn ghost" id="btnRecheckWh" type="button" style="padding:8px 11px;font-size:12px">🔄 重新掃描</button>
-
-</div>
-
-<div class="opt-banner-actions" style="margin-top:8px;font-size:11.5px;color:#94a3b8;align-items:center">
-<span>裝在自訂資料夾？</span>
-<button class="link" id="btnBrowseWh" type="button" style="font-size:11.5px;color:#93c5fd">📂 手動選取 windhawk.exe</button>
-<input type="text" id="txtWhPath" placeholder="或貼上路徑（例如 D:\Windhawk）" spellcheck="false" style="flex:1;min-width:190px;padding:5px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.24);background:rgba(15,23,42,.55);color:#e2e8f0;font-size:11.5px">
-<button class="btn ghost" id="btnSaveWhPath" type="button" style="padding:5px 10px;font-size:11.5px">綁定</button>
-</div>
-
-</div>
-
-</div>
-
-<div class="card" id="engineCard">
-
-<div class="card-title"><span id="engCardTitle">工作列即時光學引擎</span><span class="eng-pill off" id="engBadge">未啟動</span></div>
-
-<div class="eng-grid">
-
-<div class="eng-item"><b>Windhawk 執行期</b><span id="engWh">—</span></div>
-
-<div class="eng-item"><b id="engBtnsLabel">已追蹤按鈕／渲染</b><span id="engBtns">—</span></div>
-
-<div class="eng-item"><b>純記憶體快取 (LRU)</b><span id="engCache">—</span></div>
-
-<div class="eng-item"><b>低解析度圖示紀錄</b><span id="engLowRes">—</span></div>
-
-</div>
-
-<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px solid rgba(148,163,184,.14);font-size:12px;color:#94a3b8">
-<span id="engWhPathInfo">📍 Windhawk 路徑：自動偵測中…</span>
-<div style="display:flex;gap:8px;align-items:center">
-<button class="btn ghost" id="btnChangeWhDir" type="button" style="padding:4px 10px;font-size:11.5px">📂 變更 Windhawk 路徑</button>
-<button class="btn ghost" id="btnResetWhDir" type="button" style="padding:4px 10px;font-size:11.5px;display:none">↺ 改回自動偵測</button>
-</div>
-</div>
-
-</div>
-
-<div class="card" id="trayWhitelistCard" style="display:none">
-
-<div class="card-title"><span>🛡️ 通知列排除白名單（保留原色不轉換）</span><span class="note">以分號「;」分隔 .exe 檔名或應用程式名稱；預設已自動保護 HWiNFO64 與 Mem Reduct 動態數字圖示</span></div>
-
-<textarea class="wl-box" id="txtTrayWhitelist" placeholder="例如：HWiNFO64.exe;HWiNFO32.exe;HWiNFO;memreduct.exe;Mem Reduct;AIDA64.exe" spellcheck="false"></textarea>
-
-<div class="btns">
-
-<button class="btn primary" id="btnSaveTrayWhitelist" type="button">💾 儲存白名單並即時套用</button>
-
-<button class="btn ghost" id="btnWlAddHwinfo" type="button">+ HWiNFO64</button>
-
-<button class="btn ghost" id="btnWlAddMemReduct" type="button">+ Mem Reduct</button>
-
-<button class="btn ghost" id="btnWlAddAida" type="button">+ AIDA64</button>
-
-<button class="btn ghost" id="btnWlReset" type="button">↺ 恢復預設</button>
-
-</div>
-
-</div>
-
-<div class="card">
-
-<div class="card-title"><span>實時預覽</span><span class="note" id="pvNote">四個靶材原型：金環／雙圓／紅白輪廓／亮底暗字，驗證清透光學與內緣光暈</span></div>
-
-<div class="pv-grid">
-
-<div class="pv-box"><div class="pv-row" id="pvBig"></div><div class="pv-cap">放大預覽</div></div>
-
-<div class="pv-box"><div class="pv-row small" id="pvAct"></div><div class="pv-cap" id="pvActCap">實際尺寸</div></div>
-
-</div>
-
-</div>
-
-<div class="card">
-
-<div class="card-title"><span id="slTitle">調校</span><button class="link" id="btnReset">重設此區預設</button></div>
-
-<div id="sliders"></div>
-
-<div class="btns" style="margin-top:12px">
-
-<button class="btn primary" id="btnApplyScope">✨ 套用並啟用工作列 Liquid Glass</button>
-
-<button class="btn danger" id="btnRestoreScope">🛡️ 還原工作列原生圖示</button>
-
-</div>
-
-<div id="adminRetry" class="hint" style="display:none; color:#fbbf24; padding:12px; border:1px solid rgba(251,191,36,.35); border-radius:12px; background:rgba(251,191,36,.08)">
-🛡️ 需要系統管理員授權：
-<button class="btn primary" id="btnAdminRetry" type="button">🛡️ 一鍵授權管理員完成套用</button>
-</div>
-
-</div>
-
-<div class="card">
-
-<div class="card-title"><span>全區批次控制</span><span class="note" id="batchNote">一次套用全部四區：工作列、開始功能表、桌面、通知列（亦可切至各分頁獨立調整與啟閉）</span></div>
-
-<div class="btns">
-
-<button class="btn primary" id="btnApplyAll" type="button">✨ 一鍵套用全部四區</button>
-
-<button class="btn danger" id="btnRestoreAll" type="button">🛡️ 一鍵還原全部區域</button>
-
-</div>
-
-</div>
-
-<div class="card">
-
-<div class="card-title"><span>系統與捷徑</span></div>
-
-<div class="row"><div class="lbl"><b>開機自動啟動</b><small>Windows 開機時於背景常駐系統匣</small></div>
-
-<label class="switch"><input type="checkbox" id="swAutostart"><span class="knob"></span></label></div>
-
-<div class="row"><div class="lbl"><b>在桌面建立捷徑</b><small>建立 Liquid Glass 圖示中樞專屬桌面捷徑</small></div>
-
-<label class="switch"><input type="checkbox" id="swShortcut"><span class="knob"></span></label></div>
-
-<div class="row" id="watcherRow"><div class="lbl"><b id="watcherTitle">桌面捷徑即時監聽</b><small id="watcherDesc">背景自動為桌面新增或更新的 .lnk / .url 捷徑套用光學液態玻璃</small></div>
-
-<label class="switch"><input type="checkbox" id="swWatcher"><span class="knob"></span></label></div>
-
-<div class="row" id="hideWhTasksRow"><div class="lbl"><b>隱藏 Windhawk 右下角任務白框</b><small>將模組初始化對話框延遲設為不主動彈出（首次下載系統符號期間更安靜）</small></div>
-
-<label class="switch"><input type="checkbox" id="swHideWhTasks"><span class="knob"></span></label></div>
-
-<div class="row"><div class="lbl"><b>資料夾</b><small>IconVault 圖示庫／Original_Shortcuts_Backup 母本</small></div>
-
-<div style="display:flex;gap:8px"><button class="btn ghost" style="padding:7px 12px" id="btnVault">圖示庫</button><button class="btn ghost" style="padding:7px 12px" id="btnBackup">母本</button></div></div>
-
-</div>
-
-</div>
-
-<div class="progress" id="progress"><div class="t"><span id="progText">—</span><span id="progNum"></span></div><div class="bar"><i id="progBar"></i></div></div>
-
-<div class="toast" id="toast"></div>
 
 <script>
+(() => {
+  let STATE = null;
+  let PARAMS = {};
+  let busy = false;
+  let pvSeq = 0;
+  let pvTimer = null;
+  let saveTimer = null;
+  let lastAdminRetryKind = "apply";
+  let lastAdminTs = 0;
 
-const $ = id => document.getElementById(id);
+  const $ = (id) => document.getElementById(id);
 
-const api = () => (window.pywebview && window.pywebview.api) ? window.pywebview.api : null;
-
-const CTX = { desktop: 'ctx-desktop', startmenu: 'ctx-startmenu', taskbar: 'ctx-taskbar', tray: 'ctx-taskbar' };
-
-let ST = null;            // get_state() 結果
-
-let scope = 'taskbar';
-
-let cfg = {};             // 各區目前參數
-
-let seq = 0, busy = false, initDone = false;
-
-const previewCache = {};  // scope|json -> payload
-
-let pvTimer = null, saveTimer = null, toastTimer = null, pollTimer = null, telemTimer = null;
-
-function toast(msg, good = true, ms = 3800) {
-
-  const t = $('toast'); t.textContent = (good ? '✨ ' : '⚠️ ') + msg; t.classList.add('show');
-
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
-
-}
-
-const dpr = () => Math.min(3, Math.max(1, window.devicePixelRatio || 1));
-
-const fmt = v => Number(v).toFixed(2);
-
-// ---------- 建 UI（一次） ----------
-
-const isWhAvailable = () => !!(ST && (ST.windhawk_installed || (ST.taskbar_engine && ST.taskbar_engine.windhawk_installed) || (ST.startmenu_engine && ST.startmenu_engine.windhawk_installed) || (ST.tray_engine && ST.tray_engine.windhawk_installed)));
-
-const scopeNeedsWh = id => !!(ST && ST.specs && ST.specs[id] && ST.specs[id].requires_windhawk);
-
-const ENGINE_PROP = { taskbar: 'taskbar_engine', startmenu: 'startmenu_engine', tray: 'tray_engine' };
-
-const engineForScope = id => (ST && ENGINE_PROP[id]) ? ST[ENGINE_PROP[id]] : null;
-
-const setEngineForScope = (id, st) => { if (ST && ENGINE_PROP[id]) ST[ENGINE_PROP[id]] = st; };
-
-function updateBatchUI() {
-
-  const whOk = isWhAvailable();
-
-  if ($('batchNote')) {
-
-    $('batchNote').textContent = whOk
-
-      ? '一次套用全部四區：工作列、開始功能表、桌面、通知列（亦可切至各分頁個別獨立調整與啟閉）'
-
-      : '目前僅開放獨立的「桌面」區；安裝 Windhawk 後將自動解鎖工作列、開始功能表與通知列';
-
+  function setToast(msg, cls = "") {
+    const el = $("toast");
+    el.textContent = msg || "";
+    el.className = "toast" + (cls ? " " + cls : "");
   }
 
-  if ($('btnApplyAll')) {
-
-    $('btnApplyAll').textContent = whOk ? '✨ 一鍵套用全部四區' : '✨ 一鍵套用桌面';
-
-  }
-
-  if ($('btnRestoreAll')) {
-
-    $('btnRestoreAll').textContent = whOk ? '🛡️ 一鍵還原全部區域' : '🛡️ 還原桌面';
-
-  }
-
-  if ($('swRestoreOnExit') && $('restoreOnExitRow')) {
-
-    $('swRestoreOnExit').disabled = !whOk;
-
-    $('restoreOnExitRow').style.opacity = whOk ? '1' : '.48';
-
-    $('restoreOnExitRow').style.pointerEvents = whOk ? '' : 'none';
-
-  }
-
-  if ($('swHideWhTasks') && $('hideWhTasksRow')) {
-
-    $('swHideWhTasks').disabled = !whOk;
-
-    $('hideWhTasksRow').style.opacity = whOk ? '1' : '.48';
-
-    $('hideWhTasksRow').style.pointerEvents = whOk ? '' : 'none';
-
-  }
-
-}
-
-function updateScopeControls() {
-
-  if (!ST || !ST.specs[scope]) return;
-
-  const s = ST.specs[scope];
-
-  const isWh = scopeNeedsWh(scope);
-
-  const whOk = isWhAvailable();
-
-  const whMissing = isWh && !whOk;
-
-  if ($('whSetupBox')) $('whSetupBox').classList.toggle('show', whMissing);
-
-  if ($('engineCard')) $('engineCard').style.display = (isWh && whOk) ? 'block' : 'none';
-
-  if (whMissing) {
-
-    $('btnApplyScope').textContent = `✨ 請先於上方安裝或自動設定 Windhawk`;
-
-    $('btnRestoreScope').textContent = `🛡️ 還原「${s.label}」`;
-
-  } else {
-
-    $('btnApplyScope').textContent = isWh ? `✨ 套用並啟用「${s.label}」即時 Liquid Glass` : `✨ 套用「${s.label}」光學液態玻璃`;
-
-    $('btnRestoreScope').textContent = `🛡️ 還原「${s.label}」原生圖示`;
-
-  }
-
-  $('btnApplyScope').disabled = busy || whMissing;
-
-  $('btnRestoreScope').disabled = busy || whMissing;
-
-}
-
-function buildTabs() {
-
-  const box = $('tabs'); box.innerHTML = '';
-
-  const whOk = isWhAvailable();
-
-  for (const id of ST.scopes) {
-
-    const s = ST.specs[id];
-
-    const locked = !!s.locked;
-
-    const optOff = !locked && scopeNeedsWh(id) && !whOk;
-
-    const b = document.createElement('button');
-
-    b.type = 'button';
-
-    b.className = 'tab' + (locked ? ' locked' : (optOff ? ' optional-off' : '')) + (s.experimental ? ' experimental' : '') + (id === scope ? ' active' : '');
-
-    b.dataset.scope = id;
-
-    if (locked) {
-
-      b.disabled = true;
-
-      b.setAttribute('aria-disabled', 'true');
-
-      b.innerHTML = `<b>${s.icon} ${s.label}</b><span>🔒 暫未開放（已封鎖）</span>`;
-
-    } else {
-
-      const subText = optOff ? '未啟用擴充（需 Windhawk）' : (s.experimental ? '🧪 獨立測試（選用擴充）' : s.style);
-
-      b.innerHTML = `<b>${s.icon} ${s.label}</b><span>${subText}</span>`;
-
-      b.addEventListener('click', () => selectScope(id));
-
+  function setBusy(flag) {
+    busy = flag;
+    $("btnApply").disabled = flag;
+    $("btnRestore").disabled = flag;
+    $("btnAdminRetry").disabled = flag;
+    $("chkLogonTask").disabled = flag;
+    $("selDelay").disabled = flag;
+    $("progWrap").classList.toggle("show", flag);
+    if (!flag) {
+      $("progFill").style.width = "0%";
     }
-
-    box.appendChild(b);
-
   }
 
-}
-
-function renderSliders() {
-
-  const s = ST.specs[scope], box = $('sliders'); box.innerHTML = '';
-
-  for (const p of s.params) {
-
-    const row = document.createElement('div'); row.className = 'row';
-
-    row.innerHTML = `<div class="lbl"><b>${p.label}</b><small>${scope === 'desktop' && /scale|size|ratio|icon/i.test(p.key) ? 'Squircle 滿版內接比例（預設 0.80）｜' : ''}${p.desc}</small></div>
-
-<div class="sl"><input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${cfg[scope][p.key]}" data-key="${p.key}">
-
-<span class="val">${fmt(cfg[scope][p.key])}</span></div>`;
-
-    box.appendChild(row);
-
+  function renderLogonTaskUi(lt) {
+    const installed = !!(lt && lt.installed);
+    const delay = (lt && typeof lt.delay_sec === "number") ? lt.delay_sec : 15;
+    $("chkLogonTask").checked = installed;
+    const pill = $("taskPill");
+    if (installed) {
+      pill.textContent = `已啟用（登入延遲 ${delay}s）`;
+      pill.className = "pill good";
+    } else {
+      pill.textContent = "未啟用";
+      pill.className = "pill off";
+    }
+    const sel = $("selDelay");
+    const opts = Array.from(sel.options).map(o => Number(o.value));
+    if (opts.includes(delay)) {
+      sel.value = String(delay);
+    }
   }
 
-}
-
-function selectScope(id) {
-
-  if (!ST || !ST.specs[id] || ST.specs[id].locked) return;
-
-  scope = id;
-
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.scope === id));
-
-  const s = ST.specs[id];
-
-  $('scopeSum').innerHTML = `<b>${s.style}</b>　${s.summary}`;
-
-  $('slTitle').textContent = `${s.label}・調校`;
-
-  $('pvActCap').textContent = `實際尺寸（${s.actual_px}px，已依螢幕縮放比例 ${Math.round(dpr()*100)}% 渲染）`;
-
-  if ($('adminRetry')) $('adminRetry').style.display = 'none';
-
-  const isWh = scopeNeedsWh(id);
-
-  if ($('trayWhitelistCard')) $('trayWhitelistCard').style.display = (id === 'tray' && isWhAvailable()) ? 'block' : 'none';
-
-  updateScopeControls();
-
-  if (isWh && isWhAvailable()) {
-
-    renderEngineTelemetry(engineForScope(id), id);
-
+  function buildSliders() {
+    const spec = STATE.specs.desktop;
+    const container = $("sliders");
+    container.innerHTML = "";
+    for (const p of spec.params) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const val = Number(PARAMS[p.key] ?? p.default);
+      row.innerHTML = `
+        <div class="lbl">
+          <b>${p.label}</b>
+          <small>${p.desc}</small>
+        </div>
+        <div class="sl">
+          <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${val}" data-key="${p.key}">
+          <span class="val" id="val_${p.key}">${Math.round(val * 100)}%</span>
+        </div>`;
+      const inp = row.querySelector("input");
+      inp.addEventListener("input", () => {
+        const v = Number(inp.value);
+        PARAMS[p.key] = v;
+        $(`val_${p.key}`).textContent = `${Math.round(v * 100)}%`;
+        schedulePreview();
+        scheduleSave();
+      });
+      container.appendChild(row);
+    }
   }
 
-  renderSliders();
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        await window.pywebview.api.save_params("desktop", PARAMS);
+      } catch (e) {}
+    }, 250);
+  }
 
-  requestPreview(true);
+  function schedulePreview(immediate = false) {
+    clearTimeout(pvTimer);
+    const run = async () => {
+      const seq = ++pvSeq;
+      $("pvBig").classList.add("pv-loading");
+      $("pvAct").classList.add("pv-loading");
+      try {
+        const dpr = window.devicePixelRatio || 1;
+        const res = await window.pywebview.api.preview("desktop", PARAMS, dpr, seq);
+        if (!res || res.seq !== pvSeq || res.error) return;
+        $("pvBig").innerHTML = res.big.map(src => `<img src="${src}" width="${res.big_css}" height="${res.big_css}">`).join("");
+        $("pvAct").innerHTML = res.actual.map(src => `<img src="${src}" width="${res.actual_css}" height="${res.actual_css}">`).join("");
+      } finally {
+        $("pvBig").classList.remove("pv-loading");
+        $("pvAct").classList.remove("pv-loading");
+      }
+    };
+    if (immediate) run();
+    else pvTimer = setTimeout(run, 120);
+  }
 
-}
+  async function pollProgressWhile(promise) {
+    let done = false;
+    const poller = (async () => {
+      while (!done) {
+        try {
+          const p = await window.pywebview.api.get_progress();
+          if (p && p.active) {
+            const pct = p.total > 0 ? Math.min(100, Math.round((p.done / p.total) * 100)) : 20;
+            $("progText").textContent = `${p.phase || "處理中"} (${p.done}/${p.total})`;
+            $("progFill").style.width = `${pct}%`;
+          }
+        } catch (e) {}
+        await new Promise(r => setTimeout(r, 150));
+      }
+    })();
+    try {
+      return await promise;
+    } finally {
+      done = true;
+      await poller;
+    }
+  }
 
-// ---------- 預覽（非同步 + 序號防抖，丟棄過期結果） ----------
+  async function pollAdminResult(expectKinds) {
+    const start = Date.now();
+    while (Date.now() - start < 25000) {
+      await new Promise(r => setTimeout(r, 500));
+      try {
+        const ar = await window.pywebview.api.get_admin_result();
+        if (ar && ar.time && ar.time > lastAdminTs && expectKinds.includes(ar.kind)) {
+          lastAdminTs = ar.time;
+          return ar;
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
 
-function showPreview(p) {
+  async function refreshState() {
+    STATE = await window.pywebview.api.get_state();
+    PARAMS = Object.assign({}, STATE.config.desktop);
+    $("verBadge").textContent = `v${STATE.version}`;
+    $("backupNote").textContent = `已備份母本：${STATE.backup_count} 個`;
+    $("chkShortcut").checked = !!STATE.shortcut;
+    renderLogonTaskUi(STATE.logon_task);
 
-  const ctx = CTX[p.scope];
+    const pill = $("adminPill");
+    if (STATE.is_admin) {
+      pill.textContent = "系統管理員";
+      pill.className = "pill good";
+      $("adminBanner").classList.remove("show");
+    } else {
+      pill.textContent = "一般權限";
+      pill.className = "pill warn";
+      $("adminBanner").classList.add("show");
+    }
+    try {
+      const ar = await window.pywebview.api.get_admin_result();
+      if (ar && ar.time) lastAdminTs = ar.time;
+    } catch (e) {}
+  }
 
-  $('pvBig').innerHTML = p.big.map(u => `<img src="${u}" width="${p.big_css}" height="${p.big_css}" alt="">`).join('');
+  async function init() {
+    await refreshState();
+    buildSliders();
+    schedulePreview(true);
 
-  $('pvAct').className = 'pv-row small ' + ctx;
-
-  $('pvAct').innerHTML = p.actual.map(u => `<img src="${u}" width="${p.actual_css}" height="${p.actual_css}" alt="">`).join('');
-
-  $('pvBig').classList.remove('pv-loading');
-
-}
-
-function requestPreview(immediate) {
-
-  const a = api(); if (!a) return;
-
-  clearTimeout(pvTimer);
-
-  const go = () => {
-
-    const key = scope + '|' + JSON.stringify(cfg[scope]);
-
-    if (previewCache[key]) { showPreview(previewCache[key]); return; }
-
-    const my = ++seq, sc = scope;
-
-    $('pvBig').classList.add('pv-loading');
-
-    a.preview(sc, cfg[sc], dpr(), my).then(res => {
-
-      if (!res || res.error) return;
-
-      previewCache[sc + '|' + JSON.stringify(cfg[sc])] = res;
-
-      if (my === seq && sc === scope) showPreview(res);   // 過期結果直接丟棄
-
+    $("btnRelaunchAdmin").addEventListener("click", async () => {
+      setToast("正在要求系統管理員權限重啟視窗…", "warn");
+      const res = await window.pywebview.api.relaunch_admin("desktop");
+      setToast(res.message, res.ok ? "good" : "warn");
     });
 
-  };
-
-  if (immediate) go(); else pvTimer = setTimeout(go, 90);
-
-}
-
-function scheduleSave() {
-
-  clearTimeout(saveTimer);
-
-  saveTimer = setTimeout(() => { const a = api(); if (a) a.save_params(scope, cfg[scope]); }, 600);
-
-}
-
-// ---------- 套用 / 還原 ----------
-
-function setBusy(b) {
-
-  busy = b;
-
-  document.body.classList.toggle('busy', !!b);
-
-  const whMissing = scopeNeedsWh(scope) && !isWhAvailable();
-
-  if ($('btnApplyScope')) $('btnApplyScope').disabled = b || whMissing;
-
-  if ($('btnRestoreScope')) $('btnRestoreScope').disabled = b || whMissing;
-
-  if ($('btnAdminRetry')) $('btnAdminRetry').disabled = b;
-
-  const lockAll = !!(ST && ST.locked_scopes && ST.locked_scopes.length > 0);
-
-  ['btnApplyAll','btnRestoreAll'].forEach(id => { if ($(id)) $(id).disabled = b || lockAll; });
-
-  $('progress').classList.toggle('show', b);
-
-  if (b) { clearInterval(pollTimer); pollTimer = setInterval(poll, 250); poll(); }
-
-  else { clearInterval(pollTimer); }
-
-}
-
-function poll() {
-
-  const a = api(); if (!a) return;
-
-  a.get_progress().then(p => {
-
-    if (!p) return;
-
-    const lab = p.scope && ST.specs[p.scope] ? ST.specs[p.scope].label : '';
-
-    $('progText').textContent = [lab, p.phase].filter(Boolean).join('・') || '處理中…';
-
-    $('progNum').textContent = p.total ? `${p.done}/${p.total}` : '';
-
-    $('progBar').style.width = p.total ? Math.min(100, p.done / p.total * 100) + '%' : '8%';
-
-  });
-
-}
-
-let lastAdminKind = 'apply';
-let lastAdminTarget = 'all';
-
-function showAdminRetry(count, kind, whNeedsAdmin = false, targetScope = '') {
-  if (kind) lastAdminKind = kind;
-  if (targetScope) lastAdminTarget = targetScope;
-  const box = $('adminRetry');
-  if (!box) return;
-  const n = Number(count) || 0;
-  const needWh = !!whNeedsAdmin;
-  box.style.display = (n > 0 || needWh) ? 'block' : 'none';
-  if (n > 0 || needWh) {
-    const act = lastAdminKind === 'restore' ? '還原' : '套用';
-    if ($('btnAdminRetry')) {
-      if (needWh && n > 0) {
-        $('btnAdminRetry').textContent = `🛡️ 一鍵授權管理員完成 Windhawk 與 ${n} 個公用捷徑（${act}）`;
-      } else if (needWh) {
-        $('btnAdminRetry').textContent = `🛡️ 標準安裝版 Windhawk 需要權限 ➔ 點此一鍵授權管理員完成${act}`;
-      } else {
-        $('btnAdminRetry').textContent = `🛡️ 以系統管理員權限重試 ${n} 個公用捷徑（${act}）`;
+    $("btnResetParams").addEventListener("click", async () => {
+      for (const p of STATE.specs.desktop.params) {
+        PARAMS[p.key] = p.default;
       }
-    }
-  }
-}
+      buildSliders();
+      schedulePreview(true);
+      await window.pywebview.api.save_params("desktop", PARAMS);
+      setToast("已重設為預設光學參數", "good");
+    });
 
-function pollAdminResultLoop(a, startedAt, fallbackMsg) {
-  let tries = 0;
-  const waitAdmin = setInterval(() => {
-    tries += 1;
-    if (!a.get_admin_result) {
-      clearInterval(waitAdmin); setBusy(false); return;
-    }
-    a.get_admin_result().then(ar => {
-      if (ar && ar.time && Number(ar.time) >= startedAt) {
-        clearInterval(waitAdmin);
+    $("btnApply").addEventListener("click", async () => {
+      if (busy) return;
+      setBusy(true);
+      $("btnAdminRetry").style.display = "none";
+      setToast("正在渲染並套用桌面液態玻璃圖示…");
+      try {
+        const res = await pollProgressWhile(window.pywebview.api.apply_all({ desktop: PARAMS }));
+        if (typeof res.backup_count === "number") {
+          $("backupNote").textContent = `已備份母本：${res.backup_count} 個`;
+        }
+        if (res.needs_admin > 0 && !STATE.is_admin) {
+          lastAdminRetryKind = "apply";
+          $("btnAdminRetry").textContent = `🔐 提權補齊公用桌面 (${res.needs_admin} 項)`;
+          $("btnAdminRetry").style.display = "inline-block";
+          setToast(res.message, "warn");
+        } else {
+          setToast(res.message, res.ok ? "good" : "err");
+        }
+      } catch (e) {
+        setToast("套用失敗：" + e, "err");
+      } finally {
         setBusy(false);
-        showAdminRetry(0, lastAdminKind, false);
-        toast(ar.message || fallbackMsg, true, 7000);
-        refreshStatus();
-        setTimeout(refreshStatus, 1000);
-      } else if (tries >= 30) {
-        clearInterval(waitAdmin);
+      }
+    });
+
+    $("btnRestore").addEventListener("click", async () => {
+      if (busy) return;
+      setBusy(true);
+      $("btnAdminRetry").style.display = "none";
+      setToast("正在還原桌面原生圖示…");
+      try {
+        const res = await pollProgressWhile(window.pywebview.api.restore_all());
+        if (res.needs_admin > 0 && !STATE.is_admin) {
+          lastAdminRetryKind = "restore";
+          $("btnAdminRetry").textContent = `🔐 提權還原公用桌面 (${res.needs_admin} 項)`;
+          $("btnAdminRetry").style.display = "inline-block";
+          setToast(res.message, "warn");
+        } else {
+          setToast(res.message, res.ok ? "good" : "err");
+        }
+      } catch (e) {
+        setToast("還原失敗：" + e, "err");
+      } finally {
         setBusy(false);
-        toast('授權作業已在背景送出，請稍候確認圖示狀態', true, 5000);
-        refreshStatus();
       }
-    }).catch(() => {});
-  }, 600);
-}
-
-$('btnAdminRetry').addEventListener('click', () => {
-  const a = api();
-  if (!a || busy) return;
-  const startedAt = Date.now() / 1000 - 1;
-  setBusy(true);
-  toast('正在要求 Windows UAC 權限，請在系統視窗點「是」…', true, 4000);
-  const fn = lastAdminKind === 'restore' ? 'restore_admin' : 'apply_admin';
-  const target = lastAdminTarget || scope;
-  a[fn](target).then(r => {
-    if (!r || !r.ok) {
-      setBusy(false);
-      toast((r && r.message) || '未取得管理員權限', false, 6000);
-      return refreshStatus();
-    }
-    pollAdminResultLoop(a, startedAt, '管理員授權處理完成');
-  }).catch(e => {
-    setBusy(false);
-    toast('管理員重試發生錯誤：' + e, false, 7000);
-  });
-});
-
-if ($('btnAutoSetupWh')) {
-  $('btnAutoSetupWh').addEventListener('click', () => {
-    const a = api();
-    if (!a || busy || !a.auto_setup_windhawk) return;
-    const startedAt = Date.now() / 1000 - 1;
-    setBusy(true);
-    toast('正在偵測 Windhawk 並自動配置全部模組…', true, 3000);
-    a.auto_setup_windhawk().then(r => {
-      if (r && r.elevating) {
-        toast(r.message || '請於 Windows 授權視窗點「是」以完成標準版配置…', true, 5000);
-        pollAdminResultLoop(a, startedAt, '已完成標準安裝版 Windhawk 模組配置與啟用');
-        return;
-      }
-      setBusy(false);
-      toast((r && r.message) || '自動偵測與配置完成', !!(r && r.ok), 6500);
-      if (r && (r.windhawk_needs_admin || (typeof r.needs_admin !== 'undefined' && r.needs_admin > 0))) {
-        showAdminRetry(r.needs_admin, 'apply', !!r.windhawk_needs_admin, 'all');
-      }
-      refreshStatus();
-      setTimeout(refreshStatus, 900);
-      setTimeout(refreshStatus, 2200);
-    }).catch(e => {
-      setBusy(false);
-      toast('自動配置 Windhawk 時發生錯誤：' + e, false, 6500);
-    });
-  });
-}
-
-function run(promiseFn, startMsg, adminTarget = '') {
-
-  const a = api(); if (!a || busy) return;
-
-  setBusy(true); toast(startMsg, true, 2000);
-
-  promiseFn(a).then(r => {
-
-    setBusy(false);
-
-    toast(r.message || '完成', r.ok !== false && !/失敗|權限不足|需要系統管理員/.test(r.message || ''), 7000);
-    if (r && (typeof r.needs_admin !== 'undefined' || r.windhawk_needs_admin)) {
-      showAdminRetry(r.needs_admin, r.kind, !!r.windhawk_needs_admin, adminTarget || scope);
-    }
-    if (r && r.windhawk_needs_admin && !r.ok && $('adminRetry')) {
-      $('adminRetry').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-
-    refreshStatus();
-
-    setTimeout(refreshStatus, 700);
-
-    setTimeout(refreshStatus, 1800);
-
-  }).catch(e => { setBusy(false); toast('發生錯誤：' + e, false, 7000); });
-
-}
-
-$('btnApplyScope').addEventListener('click', () => {
-
-  if (ST && ST.specs[scope] && ST.specs[scope].locked) return;
-
-  run(a => a.apply_scope(scope, cfg[scope]), `正在套用「${ST.specs[scope].label}」…`, scope);
-
-});
-
-$('btnRestoreScope').addEventListener('click', () => {
-
-  if (ST && ST.specs[scope] && ST.specs[scope].locked) return;
-
-  run(a => a.restore_scope(scope), `正在還原「${ST.specs[scope].label}」…`, scope);
-
-});
-
-$('btnApplyAll').addEventListener('click', () => {
-
-  const msg = isWhAvailable() ? '正在套用全部四區 Liquid Glass…' : '正在套用桌面 Liquid Glass…';
-
-  run(a => a.apply_all(cfg), msg, 'all');
-
-});
-
-$('btnRestoreAll').addEventListener('click', () => {
-
-  const msg = isWhAvailable() ? '正在還原全部已啟用區域原生圖示…' : '正在還原桌面原生圖示…';
-
-  run(a => a.restore_all(), msg, 'all');
-
-});
-
-if ($('btnOpenWhSite')) {
-  $('btnOpenWhSite').addEventListener('click', () => {
-    const a = api();
-    if (a && a.open_windhawk_site) {
-      a.open_windhawk_site().then(() => toast('已開啟 Windhawk 官方下載頁面，安裝完成後回到此視窗即可'));
-    }
-  });
-}
-
-function applyCustomWhPath(rawPath) {
-  const a = api(); if (!a || !a.set_windhawk_dir) return;
-  setBusy(true);
-  a.set_windhawk_dir(rawPath || '').then(r => {
-    setBusy(false);
-    if ($('txtWhPath') && r && typeof r.custom_windhawk_dir === 'string') {
-      $('txtWhPath').value = r.custom_windhawk_dir;
-    }
-    toast((r && r.message) || '已更新 Windhawk 路徑設定', !!(r && r.ok), 5500);
-    refreshStatus();
-  }).catch(e => { setBusy(false); toast('設定 Windhawk 路徑失敗：' + e, false, 5500); });
-}
-
-function triggerBrowseWh() {
-  const a = api(); if (!a || !a.browse_windhawk_dir) return;
-  a.browse_windhawk_dir().then(r => {
-    if (r && r.cancelled) return;
-    if ($('txtWhPath') && r && typeof r.custom_windhawk_dir === 'string') {
-      $('txtWhPath').value = r.custom_windhawk_dir;
-    }
-    toast((r && r.message) || '已更新 Windhawk 位置', !!(r && r.ok), 5500);
-    refreshStatus();
-  }).catch(e => toast('選取 Windhawk 失敗：' + e, false, 5500));
-}
-
-if ($('btnBrowseWh')) $('btnBrowseWh').addEventListener('click', triggerBrowseWh);
-if ($('btnChangeWhDir')) $('btnChangeWhDir').addEventListener('click', triggerBrowseWh);
-if ($('btnSaveWhPath')) $('btnSaveWhPath').addEventListener('click', () => applyCustomWhPath($('txtWhPath') ? $('txtWhPath').value : ''));
-if ($('btnResetWhDir')) $('btnResetWhDir').addEventListener('click', () => applyCustomWhPath(''));
-
-if ($('btnCopyWhUrl')) {
-
-  $('btnCopyWhUrl').addEventListener('click', () => {
-
-    const url = ($('whUrlText') && $('whUrlText').textContent) || 'https://windhawk.net/';
-
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-
-      navigator.clipboard.writeText(url).then(() => toast('已複製 Windhawk 官網網址：' + url)).catch(() => toast('請手動選取網址複製：' + url));
-
-    } else {
-
-      toast('請手動選取網址複製：' + url);
-
-    }
-
-  });
-
-}
-
-if ($('btnRecheckWh')) {
-
-  $('btnRecheckWh').addEventListener('click', () => {
-
-    refreshStatus().then(() => {
-
-      toast(isWhAvailable() ? '已偵測到 Windhawk，工作列／開始功能表選用擴充已解鎖！' : '仍未偵測到 Windhawk（請確認已安裝於 C:\\Windhawk 或 C:\\Program Files\\Windhawk）', isWhAvailable(), 4500);
-
     });
 
-  });
-
-}
-
-$('sliders').addEventListener('input', e => {
-
-  const el = e.target; if (el.type !== 'range') return;
-
-  const v = parseFloat(el.value); cfg[scope][el.dataset.key] = v;
-
-  el.parentElement.querySelector('.val').textContent = fmt(v);
-
-  requestPreview(false); scheduleSave();
-
-});
-
-$('btnReset').addEventListener('click', () => {
-
-  ST.specs[scope].params.forEach(p => cfg[scope][p.key] = p.default);
-
-  renderSliders(); requestPreview(true); scheduleSave();
-
-});
-
-function bindSwitch(id, fn, onMsg, offMsg) {
-
-  $(id).addEventListener('change', e => {
-
-    const a = api(); if (!a) return;
-
-    const on = e.target.checked;
-
-    a[fn](on).then(ok => { if (ok !== true && ok !== on) { e.target.checked = !on; toast('操作失敗', false); } else toast(on ? onMsg : offMsg); });
-
-  });
-
-}
-
-bindSwitch('swAutostart', 'set_autostart', '已開啟開機自動啟動（背景常駐）', '已關閉開機自動啟動');
-
-bindSwitch('swShortcut', 'set_shortcut', '已於桌面建立 Liquid Glass 捷徑', '已從桌面移除捷徑');
-
-bindSwitch('swWatcher', 'set_watcher', '已開啟桌面捷徑即時監聽', '已關閉桌面捷徑即時監聽');
-
-if ($('swExitOnClose')) bindSwitch('swExitOnClose', 'set_exit_on_close', '關閉設定視窗時將直接結束程式（不再常駐背景）', '關閉設定視窗後維持通知區系統匣常駐（保留即時外觀、不佔工作列）');
-
-if ($('swRestoreOnExit')) bindSwitch('swRestoreOnExit', 'set_restore_on_exit', '已開啟僅於系統匣完全退出程式時自動還原即時外觀', '已關閉退出自動還原（結束程式仍維持外觀）');
-
-if ($('swHideWhTasks')) {
-  $('swHideWhTasks').addEventListener('change', e => {
-    const a = api(); if (!a || !a.set_hide_wh_tasks_dialog) return;
-    const on = e.target.checked;
-    a.set_hide_wh_tasks_dialog(on).then(r => {
-      if (!r || !r.ok) {
-        e.target.checked = !on;
-        toast((r && r.message) || '調整失敗', false, 5500);
-      } else {
-        toast(r.message || (on ? '已隱藏 Windhawk 任務進度白框' : '已還原 Windhawk 任務進度提示'), true, 5500);
+    $("btnAdminRetry").addEventListener("click", async () => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const isApply = lastAdminRetryKind === "apply";
+        const res = isApply
+          ? await window.pywebview.api.apply_admin("desktop")
+          : await window.pywebview.api.restore_admin("desktop");
+        setToast(res.message, res.ok ? "warn" : "err");
+        if (res.ok) {
+          const ar = await pollAdminResult([isApply ? "apply" : "restore"]);
+          if (ar) {
+            $("btnAdminRetry").style.display = "none";
+            setToast("公用桌面提權完成：" + ar.message, "good");
+          }
+        }
+      } finally {
+        setBusy(false);
       }
-    }).catch(err => {
-      e.target.checked = !on;
-      toast('操作失敗：' + err, false);
     });
-  });
-}
 
-$('btnVault').addEventListener('click', () => api() && api().open_folder('vault'));
-
-$('btnBackup').addEventListener('click', () => api() && api().open_folder('backup'));
-
-const ENGINE_META = {
-
-  taskbar: { title: '工作列即時光學引擎', label: '已追蹤按鈕／渲染', unit: '顆按鈕', maxEnt: 64 },
-
-  startmenu: { title: '開始功能表即時光學引擎', label: '已追蹤圖示／渲染', unit: '顆圖示', maxEnt: 256 },
-
-  tray: { title: '通知列即時光學引擎', label: '已追蹤托盤／渲染', unit: '顆托盤圖示', maxEnt: 128 },
-
-};
-
-function renderEngineTelemetry(st, sc = scope) {
-
-  const meta = ENGINE_META[sc] || ENGINE_META.taskbar;
-
-  if ($('engCardTitle')) $('engCardTitle').textContent = meta.title;
-
-  if ($('engBtnsLabel')) $('engBtnsLabel').textContent = meta.label;
-
-  if (!st) return;
-
-  const badge = $('engBadge');
-
-  const t = st.telemetry;
-
-  if (!st.windhawk_installed) {
-
-    $('engWh').textContent = '未偵測（請先安裝或指定 Windhawk 位置）';
-    if ($('engWhPathInfo')) $('engWhPathInfo').textContent = '📍 Windhawk 路徑：尚未偵測到（可點右側按鈕手動選取 windhawk.exe）';
-    if ($('btnResetWhDir')) $('btnResetWhDir').style.display = (st.custom_windhawk_dir ? 'inline-block' : 'none');
-
-    if (badge) {
-
-      badge.textContent = '未安裝';
-
-      badge.className = 'eng-pill off';
-
-    }
-
-  } else {
-
-    const wh = st.windhawk_running ? '執行中' : '未啟動';
-
-    const modeTag = st.storage_mode === 'registry' ? '・系統安裝版' : '・可攜版';
-    const readyTag = st.dll_exists
-      ? '（模組已就緒）'
-      : (st.compiler_available ? '（本機編譯器就緒）' : (st.prebuilt_available ? '（內建預編譯模組就緒）' : '（待編譯）'));
-
-    $('engWh').textContent = wh + modeTag + readyTag;
-    if ($('engWhPathInfo')) {
-      const customTag = st.custom_windhawk_dir ? '（手動指定）' : '（自動偵測）';
-      const admNote = (st.storage_mode === 'registry' && !(ST && ST.is_admin)) ? '｜🛡️ 標準安裝版套用時需管理員授權' : '';
-      $('engWhPathInfo').textContent = `📍 Windhawk 路徑：${st.windhawk_dir || '—'} ${customTag}${admNote}`;
-    }
-    if ($('btnResetWhDir')) $('btnResetWhDir').style.display = (st.custom_windhawk_dir ? 'inline-block' : 'none');
-
-    if (badge) {
-
-      const active = !!(st.enabled && t && t.active);
-
-      badge.textContent = active ? '運行中' : (st.initializing_symbols ? '載入符號中…' : (st.enabled ? '啟動中…' : '未啟用'));
-
-      badge.className = 'eng-pill ' + (active ? 'on' : 'off');
-
-    }
-
-  }
-
-  if (t) {
-
-    const unit = meta.unit;
-
-    $('engBtns').textContent = `${t.tracked_buttons || 0} ${unit}｜渲染 ${t.render_count || 0} 次 / 命中 ${t.cache_hits || 0}`;
-
-    const mb = ((t.cache_bytes || 0) / (1024 * 1024)).toFixed(2);
-
-    const maxMb = ((t.max_cache_bytes || (12 * 1024 * 1024)) / (1024 * 1024)).toFixed(0);
-
-    const maxEnt = t.max_cache_entries || meta.maxEnt;
-
-    $('engCache').textContent = `${t.cache_entries || 0}/${maxEnt} 筆（${mb} / ${maxMb} MB）`;
-
-    if (sc === 'tray' && typeof t.whitelist_skips === 'number') {
-
-      $('engLowRes').textContent = `${t.low_res_count || 0} 低解析｜白名單保留 ${t.whitelist_skips} 次`;
-
-    } else {
-
-      $('engLowRes').textContent = `${t.low_res_count || 0} 顆低解析圖示`;
-
-    }
-
-  } else {
-
-    const defMaxEnt = meta.maxEnt;
-
-    const defMaxMb = 12;
-
-    $('engBtns').textContent = st.initializing_symbols ? '首次載入 Windows 系統符號中（完成後自動生效）' : '尚未收到回報';
-
-    $('engCache').textContent = `0/${defMaxEnt} 筆（0.00 / ${defMaxMb} MB）`;
-
-    $('engLowRes').textContent = '—';
-
-  }
-
-}
-
-function pollEngineStatus() {
-
-  if (document.hidden || busy) return Promise.resolve(null);
-
-  const a = api(); if (!a) return Promise.resolve(null);
-
-  if (!isWhAvailable()) return refreshStatus();
-
-  const sc = scope;
-
-  if (!scopeNeedsWh(sc)) return Promise.resolve(null);
-
-  const req = a.get_engine_status ? a.get_engine_status(sc) : (sc === 'taskbar' && a.get_taskbar_status ? a.get_taskbar_status() : null);
-
-  if (!req) return Promise.resolve(null);
-
-  return req.then(st => {
-
-    setEngineForScope(sc, st);
-
-    if (scope === sc) renderEngineTelemetry(st, sc);
-
-    return st;
-
-  }).catch(() => null);
-
-}
-
-function updateElevateUI(s) {
-
-  const adm = !!(s && s.is_admin);
-
-  if ($('adminPill')) $('adminPill').classList.toggle('show', adm);
-
-}
-
-let _lastWhAvail = null;
-
-function renderStatusPill(s) {
-
-  if (!s) return;
-
-  const tb = s.taskbar_engine || {};
-
-  const sm = s.startmenu_engine || {};
-
-  const tr = s.tray_engine || {};
-
-  const tbOn = !!(tb.enabled && tb.telemetry && tb.telemetry.active);
-
-  const smOn = !!(sm.enabled && sm.telemetry && sm.telemetry.active);
-
-  const trOn = !!(tr.enabled && tr.telemetry && tr.telemetry.active);
-
-  if (!isWhAvailable()) {
-
-    $('status').textContent = `僅桌面模式（未安裝 Windhawk）｜${s.backup_count} 母本`;
-
-  } else {
-
-    const tbTxt = tbOn ? `工作列 ${(tb.telemetry && tb.telemetry.tracked_buttons) || 0}` : '工作列待機';
-
-    const smTxt = smOn ? `選單 ${(sm.telemetry && sm.telemetry.tracked_buttons) || 0}` : '選單待機';
-
-    const trTxt = trOn ? `・通知列 ${(tr.telemetry && tr.telemetry.tracked_buttons) || 0}` : '';
-
-    $('status').textContent = `${tbTxt}・${smTxt}${trTxt}｜${s.backup_count} 母本`;
-
-  }
-
-  if (scopeNeedsWh(scope)) {
-
-    renderEngineTelemetry(engineForScope(scope), scope);
-
-  }
-
-}
-
-function refreshStatus() {
-
-  const a = api(); if (!a) return Promise.resolve(null);
-
-  return a.get_state().then(s => {
-
-    ST = s;
-
-    updateElevateUI(s);
-
-    const curWh = isWhAvailable();
-
-    if (_lastWhAvail !== curWh) {
-
-      _lastWhAvail = curWh;
-
-      buildTabs();
-
-    }
-
-    updateBatchUI();
-
-    updateScopeControls();
-
-    renderStatusPill(s);
-
-    if ($('trayWhitelistCard')) $('trayWhitelistCard').style.display = (scope === 'tray' && isWhAvailable()) ? 'block' : 'none';
-
-  });
-
-}
-
-// ---------- 初始化（只跑一次） ----------
-
-function initUI() {
-
-  if (initDone) return; const a = api(); if (!a) return;
-
-  initDone = true;
-
-  const getStartScope = a.get_startup_scope ? a.get_startup_scope() : Promise.resolve('');
-
-  Promise.all([a.get_state(), Promise.resolve(getStartScope)]).then(([s, startScope]) => {
-
-    ST = s; cfg = JSON.parse(JSON.stringify(s.config));
-
-    _lastWhAvail = isWhAvailable();
-
-    updateElevateUI(s);
-
-    $('ver').textContent = 'v' + s.version;
-
-    $('swAutostart').checked = !!s.autostart; $('swShortcut').checked = !!s.shortcut;
-
-    $('swWatcher').checked = !!s.watcher; $('swWatcher').disabled = !!s.watcher_locked;
-
-    if ($('swExitOnClose')) $('swExitOnClose').checked = !!s.exit_on_close;
-
-    if ($('swRestoreOnExit')) $('swRestoreOnExit').checked = !!s.restore_on_exit;
-
-    if ($('swHideWhTasks')) $('swHideWhTasks').checked = !!s.hide_wh_tasks_dialog;
-
-    if ($('txtTrayWhitelist')) $('txtTrayWhitelist').value = (s.tray_whitelist !== undefined ? s.tray_whitelist : 'HWiNFO64.exe;HWiNFO32.exe;HWiNFO;memreduct.exe;Mem Reduct');
-    if ($('txtWhPath') && s.custom_windhawk_dir) $('txtWhPath').value = s.custom_windhawk_dir;
-
-    if ($('watcherRow')) {
-
-      $('watcherRow').style.opacity = s.watcher_locked ? '.48' : '1';
-
-      $('watcherRow').style.pointerEvents = s.watcher_locked ? 'none' : '';
-
-    }
-
-    buildTabs();
-
-    updateBatchUI();
-
-    const preferred = (startScope && s.specs[startScope] && !s.specs[startScope].locked)
-
-      ? startScope
-
-      : ((s.default_scope && s.specs[s.default_scope] && !s.specs[s.default_scope].locked) ? s.default_scope : 'desktop');
-
-    selectScope(preferred);
-
-    renderStatusPill(s);
-
-    setBusy(false);
-
-    refreshStatus();
-
-    clearInterval(telemTimer);
-
-    telemTimer = setInterval(pollEngineStatus, 4000);
-
-  });
-
-}
-
-document.addEventListener('visibilitychange', () => {
-
-  if (!document.hidden && initDone) pollEngineStatus();
-
-});
-
-window.addEventListener('pywebviewready', initUI);
-
-if ($('btnSaveTrayWhitelist')) {
-  const pushWhitelist = (val) => {
-    const a = api(); if (!a || !a.set_tray_whitelist) return;
-    setBusy(true);
-    a.set_tray_whitelist(val).then(r => {
-      setBusy(false);
-      if ($('txtTrayWhitelist') && typeof r.tray_whitelist === 'string') {
-        $('txtTrayWhitelist').value = r.tray_whitelist;
+    const handleLogonTaskChange = async () => {
+      if (busy) return;
+      const want = $("chkLogonTask").checked;
+      const delay = Number($("selDelay").value) || 15;
+      setBusy(true);
+      try {
+        const res = await window.pywebview.api.set_logon_task(want, delay);
+        if (res.elevating) {
+          setToast(res.message, "warn");
+          const ar = await pollAdminResult(["install_logon_task", "uninstall_logon_task"]);
+          if (ar) {
+            renderLogonTaskUi(ar.logon_task);
+            setToast(ar.message, ar.ok ? "good" : "err");
+          } else {
+            const fresh = await window.pywebview.api.get_logon_task_status();
+            renderLogonTaskUi(fresh);
+            setToast("尚未偵測到提權結果（可能已取消 UAC）", "warn");
+          }
+        } else {
+          renderLogonTaskUi(res.logon_task || await window.pywebview.api.get_logon_task_status());
+          setToast(res.message, res.ok ? "good" : "err");
+        }
+      } finally {
+        setBusy(false);
       }
-      toast((r && r.message) || '已儲存通知列白名單', !(r && r.ok === false), 6000);
-      refreshStatus();
-      setTimeout(refreshStatus, 800);
-    }).catch(e => { setBusy(false); toast('儲存白名單失敗：' + e, false, 6000); });
-  };
-  const appendToken = (tok) => {
-    const el = $('txtTrayWhitelist'); if (!el) return;
-    const parts = el.value.split(/[;\n,]+/).map(x => x.trim()).filter(Boolean);
-    if (!parts.some(x => x.toLowerCase() === tok.toLowerCase())) parts.push(tok);
-    el.value = parts.join(';');
-  };
-  $('btnSaveTrayWhitelist').addEventListener('click', () => pushWhitelist($('txtTrayWhitelist') ? $('txtTrayWhitelist').value : ''));
-  if ($('btnWlAddHwinfo')) $('btnWlAddHwinfo').addEventListener('click', () => { appendToken('HWiNFO64.exe'); appendToken('HWiNFO32.exe'); appendToken('HWiNFO'); });
-  if ($('btnWlAddMemReduct')) $('btnWlAddMemReduct').addEventListener('click', () => { appendToken('memreduct.exe'); appendToken('Mem Reduct'); });
-  if ($('btnWlAddAida')) $('btnWlAddAida').addEventListener('click', () => appendToken('aida64.exe'));
-  if ($('btnWlReset')) $('btnWlReset').addEventListener('click', () => pushWhitelist('HWiNFO64.exe;HWiNFO32.exe;HWiNFO;memreduct.exe;Mem Reduct'));
-}
+    };
 
-// 保險：若 pywebviewready 已在腳本註冊前觸發
+    $("chkLogonTask").addEventListener("change", handleLogonTaskChange);
+    $("selDelay").addEventListener("change", () => {
+      if ($("chkLogonTask").checked) handleLogonTaskChange();
+    });
 
-if (window.pywebview && window.pywebview.api) initUI();
+    $("chkShortcut").addEventListener("change", async () => {
+      const ok = await window.pywebview.api.set_shortcut($("chkShortcut").checked);
+      setToast(ok ? "已更新桌面捷徑" : "桌面捷徑更新失敗", ok ? "good" : "err");
+    });
 
+    $("btnOpenVault").addEventListener("click", () => window.pywebview.api.open_folder("vault"));
+    $("btnOpenBackup").addEventListener("click", () => window.pywebview.api.open_folder("backup"));
+  }
+
+  window.addEventListener("pywebviewready", init);
+})();
 </script>
-
 </body>
-
 </html>

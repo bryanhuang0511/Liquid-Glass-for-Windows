@@ -2,6 +2,18 @@
 
 All notable changes to **Liquid Glass for Windows** will be documented in this file.
 
+## [v4.0.0] - 2026-12-27
+### Changed
+- **Standalone Zero-Resident Desktop Architecture**: Streamlined the repository and executable strictly into a standalone Desktop Liquid Glass utility (`ACTIVE_SCOPES = ("desktop",)`). Closing the control window exits cleanly (`0 MB` background footprint); background `DesktopWatcher` and `pystray` tray daemon code have been removed.
+- **Decoupled Windhawk Real-Time Modules**: Removed `windhawk/`, bundled precompiled `.dll` / `.whl` binaries, `windhawk_bridge.py`, and UI Windhawk links from this repository. Real-time Taskbar / Start Menu / System Tray rendering is maintained separately and never touched or disabled by this app.
+- **Smooth `v1.x`–`v3.x` Config Migration**: `migrate_config()` preserves existing desktop optical parameters (`opacity`, `frost`, `glow`, `dark_protect`) and automatically upgrades legacy configs to the clean `v4.0.0` desktop-only schema.
+
+### Added
+- **Highest-Privilege Silent Logon Refresh Task (`setup_desktop_login_task.ps1`, `liquid_glass/runtime.py`, `ui/index.html`, `main.py`)**: Added native Windows Task Scheduler (`schtasks /XML`) integration (`LiquidGlassDesktopApplyOnLogon`) with configurable logon delay (`10s` / `15s` / `30s`, default `15s`) and `HighestAvailable` privilege to silently run `--apply desktop` (covering Public Desktop shortcuts with no UAC prompt) and exit immediately. Includes CLI flags `--install-logon-task [delay]` and `--uninstall-logon-task`, plus legacy `--autostart` one-shot compatibility.
+
+### Removed
+- `windhawk/` (legacy 3-mod sources and precompiled binaries), `liquid_glass/windhawk_bridge.py`, `liquid_glass/desktop_watcher.py`, `assets/start_button/`, `pystray` dependency, and obsolete docs/tests.
+
 ## [v3.0.1] - 2026-12-10
 ### Added
 - **Desktop Recycle Bin Dual-State Liquid Glass Support (`liquid_glass/shortcut_manager.py`, `liquid_glass/runtime.py`)**: Added native support for the Windows Recycle Bin virtual desktop icon via `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\DefaultIcon`. Extracts 256px `empty` and `full` icons (`imageres.dll,-55` / `-54`), renders separate `RecycleBin_empty_framed_glass.ico` and `RecycleBin_full_framed_glass.ico` assets, appends `,0` for Windows 11 live state switching, triggers `SHUpdateRecycleBinIcon()` on shell refresh, backs up original values in `Original_Shortcuts_Backup/system_icons_backup.json`, enforces glass-on-glass guards, and restores cleanly.

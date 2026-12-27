@@ -1,9 +1,9 @@
-"""liquid_glass/runtime.py -- 路徑解析、Win32 API 宣告、單例設定讀寫與系統整合。
+"""liquid_glass/runtime.py -- 路徑解析、Win32 API 宣告、設定原子寫入與開機排程整合。
 
 Functionality:
 1. 動態解析原始碼執行與 PyInstaller 打包目錄（同層資源熱覆寫優先），支援 LGFW_BASE_DIR / LGIC_BASE_DIR 測試覆寫。
 2. 統一管理 Win32 ctypes（DPI 感知、ICON/BITMAP、Shell 通知、提權重啟）。
-3. 提供原子寫入 JSON、開機自動啟動（HKCU Run）與本工具桌面捷徑建立／移除。
+3. 提供原子寫入 JSON、本工具桌面捷徑建立／移除與最高權限開機登入靜默補刷排程管理。
 """
 from __future__ import annotations
 
@@ -11,12 +11,20 @@ import ctypes
 from ctypes import wintypes
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import uuid
+import xml.etree.ElementTree as ET
 from typing import Any
+from xml.sax.saxutils import escape as _xml_escape
 
 from liquid_glass import APP_NAME, APP_TITLE, EXE_NAME, SELF_SHORTCUT_NAME
+
+LOGON_TASK_NAME = "LiquidGlassDesktopApplyOnLogon"
+LOGON_TASK_DELAY_DEFAULT = 15
+LOGON_TASK_DELAY_BOUNDS = (0, 300)
 
 # Lines 21-108: 作業系統識別與 Win32 ctypes 結構體／函式簽章
 IS_WIN = os.name == "nt"
@@ -262,17 +270,6 @@ def notify_shell() -> None:
         )
     except Exception:
         pass
-    try:
-        subprocess.run(
-            ["taskkill", "/f", "/im", "StartMenuExperienceHost.exe"],
-            check=False,
-            timeout=5,
-            creationflags=0x08000000,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except Exception:
-        pass
 
 
 def is_admin() -> bool:
@@ -391,7 +388,7 @@ def create_desktop_shortcut() -> bool:
         sc.TargetPath = exe
         sc.Arguments = args
         sc.WorkingDirectory = BASE_DIR
-        sc.Description = f"{APP_TITLE}（桌面獨立核心＋Windhawk 選用擴充）"
+        sc.Description = f"{APP_TITLE}（桌面圖示獨立核心）"
         ico = resolve_app_icon_path()
         if os.path.exists(ico):
             sc.IconLocation = f"{ico},0"
@@ -410,3 +407,251 @@ def remove_desktop_shortcut() -> bool:
         return not os.path.exists(path)
     except Exception:
         return False
+
+
+# Lines 420-540: Windows 工作排程器開機登入靜默補刷（0 常駐、涵蓋公用桌面、免 UAC）
+def clamp_logon_delay(delay_sec: Any) -> int:
+    lo, hi = LOGON_TASK_DELAY_BOUNDS
+    try:
+        val = int(round(float(delay_sec)))
+    except (TypeError, ValueError):
+        val = LOGON_TASK_DELAY_DEFAULT
+    return max(lo, min(hi, val))
+
+
+def current_windows_user_id() -> str:
+    domain = os.environ.get("USERDOMAIN", "").strip()
+    user = os.environ.get("USERNAME", "").strip()
+    if domain and user:
+        return f"{domain}\\{user}"
+    return user
+
+
+def build_logon_task_xml(
+    exe_path: str,
+    work_dir: str,
+    delay_sec: int = LOGON_TASK_DELAY_DEFAULT,
+    user_id: str = "",
+) -> str:
+    """產生 Windows Task Scheduler 1.2 規格 XML（登入延遲最高權限靜默執行 --apply desktop）。"""
+    delay = clamp_logon_delay(delay_sec)
+    uid = user_id or current_windows_user_id()
+    uid_xml = f"      <UserId>{_xml_escape(uid)}</UserId>\r\n" if uid else ""
+    delay_xml = f"      <Delay>PT{delay}S</Delay>\r\n" if delay > 0 else ""
+    return (
+        '<?xml version="1.0" encoding="UTF-16"?>\r\n'
+        '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\r\n'
+        "  <RegistrationInfo>\r\n"
+        "    <Description>Runs LiquidGlassForWindows.exe --apply desktop once at logon to refresh newly created or updated Desktop shortcuts without staying resident.</Description>\r\n"
+        "  </RegistrationInfo>\r\n"
+        "  <Triggers>\r\n"
+        "    <LogonTrigger>\r\n"
+        "      <Enabled>true</Enabled>\r\n"
+        f"{uid_xml}"
+        f"{delay_xml}"
+        "    </LogonTrigger>\r\n"
+        "  </Triggers>\r\n"
+        "  <Principals>\r\n"
+        '    <Principal id="Author">\r\n'
+        f"{uid_xml}"
+        "      <LogonType>InteractiveToken</LogonType>\r\n"
+        "      <RunLevel>HighestAvailable</RunLevel>\r\n"
+        "    </Principal>\r\n"
+        "  </Principals>\r\n"
+        "  <Settings>\r\n"
+        "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n"
+        "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n"
+        "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n"
+        "    <AllowHardTerminate>true</AllowHardTerminate>\r\n"
+        "    <StartWhenAvailable>true</StartWhenAvailable>\r\n"
+        "    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n"
+        "    <IdleSettings>\r\n"
+        "      <StopOnIdleEnd>false</StopOnIdleEnd>\r\n"
+        "      <RestartOnIdle>false</RestartOnIdle>\r\n"
+        "    </IdleSettings>\r\n"
+        "    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n"
+        "    <Enabled>true</Enabled>\r\n"
+        "    <Hidden>false</Hidden>\r\n"
+        "    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n"
+        "    <WakeToRun>false</WakeToRun>\r\n"
+        "    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>\r\n"
+        "    <Priority>7</Priority>\r\n"
+        "  </Settings>\r\n"
+        '  <Actions Context="Author">\r\n'
+        "    <Exec>\r\n"
+        f"      <Command>{_xml_escape(exe_path)}</Command>\r\n"
+        "      <Arguments>--apply desktop</Arguments>\r\n"
+        f"      <WorkingDirectory>{_xml_escape(work_dir)}</WorkingDirectory>\r\n"
+        "    </Exec>\r\n"
+        "  </Actions>\r\n"
+        "</Task>\r\n"
+    )
+
+
+def parse_logon_task_xml(xml_text: str) -> dict[str, Any]:
+    """解析 schtasks /Query /XML 輸出（與 Windows 語系無關）。"""
+    out: dict[str, Any] = {
+        "installed": False,
+        "task_name": LOGON_TASK_NAME,
+        "delay_sec": LOGON_TASK_DELAY_DEFAULT,
+        "command": "",
+        "arguments": "",
+        "run_level": "",
+        "enabled": False,
+    }
+    if not xml_text or "<Task" not in xml_text:
+        return out
+    try:
+        root = ET.fromstring(xml_text.lstrip("\ufeff").strip())
+    except ET.ParseError:
+        return out
+
+    def _find_text(tag_name: str) -> str:
+        for elem in root.iter():
+            local = elem.tag.rsplit("}", 1)[-1]
+            if local == tag_name and elem.text:
+                return elem.text.strip()
+        return ""
+
+    out["installed"] = True
+    out["command"] = _find_text("Command")
+    out["arguments"] = _find_text("Arguments")
+    out["run_level"] = _find_text("RunLevel")
+    enabled_txt = _find_text("Enabled").lower()
+    out["enabled"] = enabled_txt != "false"
+    delay_raw = _find_text("Delay")
+    m = re.fullmatch(r"PT(\d+)S", delay_raw, flags=re.IGNORECASE)
+    if m:
+        out["delay_sec"] = clamp_logon_delay(int(m.group(1)))
+    elif not delay_raw:
+        out["delay_sec"] = 0
+    return out
+
+
+def get_logon_task_status(task_name: str = LOGON_TASK_NAME) -> dict[str, Any]:
+    """查詢開機登入靜默補刷排程是否已安裝及設定內容。"""
+    base: dict[str, Any] = {
+        "installed": False,
+        "task_name": task_name,
+        "delay_sec": LOGON_TASK_DELAY_DEFAULT,
+        "command": "",
+        "arguments": "",
+        "run_level": "",
+        "enabled": False,
+    }
+    if not IS_WIN:
+        return base
+    try:
+        proc = subprocess.run(
+            ["schtasks.exe", "/Query", "/TN", task_name, "/XML"],
+            capture_output=True,
+            timeout=10,
+            creationflags=0x08000000,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            return base
+        raw = proc.stdout
+        xml_text = ""
+        for enc in ("utf-16", "utf-8-sig", "utf-8", "cp950"):
+            try:
+                cand = raw.decode(enc)
+                if "<Task" in cand:
+                    xml_text = cand
+                    break
+            except UnicodeDecodeError:
+                continue
+        if not xml_text:
+            return base
+        parsed = parse_logon_task_xml(xml_text)
+        parsed["task_name"] = task_name
+        return parsed
+    except Exception:
+        return base
+
+
+def install_logon_task(
+    delay_sec: int = LOGON_TASK_DELAY_DEFAULT,
+    task_name: str = LOGON_TASK_NAME,
+) -> dict[str, Any]:
+    """安裝開機登入最高權限靜默執行 --apply desktop 之排程（非管理員時需由呼叫端提權）。"""
+    delay = clamp_logon_delay(delay_sec)
+    if not IS_WIN:
+        return {"ok": False, "message": "僅支援 Windows 系統"}
+    if not is_admin():
+        return {"ok": False, "needs_admin": True, "message": "需要系統管理員權限以建立最高權限開機排程"}
+    exe, extra_args = _launch_command("")
+    if not exe or not os.path.exists(exe):
+        return {"ok": False, "message": f"找不到執行檔：{exe}"}
+    if extra_args:
+        # 原始碼執行時仍以實際 LiquidGlassForWindows.exe 優先，確保排程指向執行檔
+        cand_exe = os.path.join(BASE_DIR, EXE_NAME)
+        if os.path.exists(cand_exe):
+            exe = cand_exe
+    work_dir = os.path.dirname(os.path.abspath(exe))
+    xml_text = build_logon_task_xml(exe, work_dir, delay_sec=delay)
+    tmp_path = ""
+    try:
+        fd, tmp_path = tempfile.mkstemp(prefix="lgfw_task_", suffix=".xml")
+        os.close(fd)
+        with open(tmp_path, "wb") as handle:
+            handle.write(xml_text.encode("utf-16"))
+        proc = subprocess.run(
+            ["schtasks.exe", "/Create", "/TN", task_name, "/XML", tmp_path, "/F"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=0x08000000,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            return {"ok": False, "message": f"建立排程失敗：{err or proc.returncode}"}
+        st = get_logon_task_status(task_name)
+        return {
+            "ok": True,
+            "installed": True,
+            "logon_task": st,
+            "message": f"已啟用開機登入延遲 {delay} 秒靜默補刷（最高權限、免 UAC、跑完自動退出）",
+        }
+    except Exception as exc:
+        return {"ok": False, "message": f"建立排程發生錯誤：{exc}"}
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+def uninstall_logon_task(task_name: str = LOGON_TASK_NAME) -> dict[str, Any]:
+    """移除開機登入靜默補刷排程。"""
+    if not IS_WIN:
+        return {"ok": False, "message": "僅支援 Windows 系統"}
+    if not is_admin():
+        return {"ok": False, "needs_admin": True, "message": "需要系統管理員權限以移除最高權限開機排程"}
+    if not get_logon_task_status(task_name).get("installed"):
+        return {
+            "ok": True,
+            "installed": False,
+            "logon_task": get_logon_task_status(task_name),
+            "message": "開機登入補刷排程原本就未安裝",
+        }
+    try:
+        proc = subprocess.run(
+            ["schtasks.exe", "/Delete", "/TN", task_name, "/F"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=0x08000000,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            return {"ok": False, "message": f"移除排程失敗：{err or proc.returncode}"}
+        st = get_logon_task_status(task_name)
+        return {
+            "ok": True,
+            "installed": False,
+            "logon_task": st,
+            "message": "已停用並移除開機登入靜默補刷排程",
+        }
+    except Exception as exc:
+        return {"ok": False, "message": f"移除排程發生錯誤：{exc}"}

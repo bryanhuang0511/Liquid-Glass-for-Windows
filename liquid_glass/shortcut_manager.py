@@ -4,7 +4,7 @@ Functionality:
 1. 提供 COM WScript.Shell / IShellLink 讀寫 .lnk，以及保留原編碼與換行之 .url 逐行文字替換。
 2. 透過 Win32 HICON / HBITMAP 與 IShellItemImageFactory（MSIX / AUMID）無損擷取 256px 原生圖示。
 3. 維護 Original_Shortcuts_Backup 母本備份、軟體升級過期偵測刷新與 SHA-1 增量算圖快取。
-4. 協調純桌面批次算圖，並針對 taskbar / startmenu 派送 Windhawk 選用擴充暨退出自動還原。
+4. 協調純桌面批次算圖（個人／公用桌面 `.lnk`、`.url`、AUMID 與資源回收筒雙態）。
 """
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ from typing import Any, Iterator
 
 from liquid_glass import runtime as RT
 from liquid_glass import specs as S
-from liquid_glass import windhawk_bridge as WB
 
 # Lines 30-115: COM 執行緒安全初始化與 .lnk 捷徑讀寫
 _tls = threading.local()
@@ -369,19 +368,9 @@ def read_any_shortcut(path: str) -> ShortcutInfo | UrlInfo:
     return read_url_shortcut(path) if _is_url(path) else read_shortcut(path)
 
 
-_SELF_WRITE: dict[str, float | None] = {"t": None}
-
-
-def mark_self_write(t: float | None = None) -> None:
-    """記錄本工具寫入捷徑的時間戳，讓 Watcher 過濾自我觸發的事件。"""
-    _SELF_WRITE["t"] = time.monotonic() if t is None else t
-
-
 def write_any_shortcut(path: str, ico_path: str) -> str:
-    """依副檔名寫入圖示並自動標記自我寫入時間。"""
-    res = write_url_shortcut_icon(path, ico_path) if _is_url(path) else write_shortcut_icon(path, ico_path)
-    mark_self_write()
-    return res
+    """依副檔名寫入圖示。"""
+    return write_url_shortcut_icon(path, ico_path) if _is_url(path) else write_shortcut_icon(path, ico_path)
 
 
 def is_ours(icon_loc: str | None) -> bool:
@@ -668,32 +657,9 @@ def extract_icon_256(path: str, info: ShortcutInfo | UrlInfo | None = None) -> A
         return None
 
 
-# Lines 507-655: 三區列舉、母本備份、過期檢查與渲染快取
-_SKIP_WORDS = ("uninstall", "解除安裝", "卸載", "卸载")
-
-
+# 桌面捷徑列舉、母本備份、過期檢查與渲染快取
 def _safe_name(text: str) -> str:
     return "".join(c if c.isalnum() or c in (" ", "_", "-") else "_" for c in text).strip().replace(" ", "_")
-
-
-def taskbar_dir() -> str:
-    """使用者工作列釘選捷徑資料夾。"""
-    return os.path.join(
-        os.environ.get("APPDATA", ""),
-        "Microsoft",
-        "Internet Explorer",
-        "Quick Launch",
-        "User Pinned",
-        "TaskBar",
-    )
-
-
-def start_menu_roots() -> list[tuple[str, str]]:
-    """開始功能表個人與公用根目錄清單。"""
-    return [
-        (os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"), "user"),
-        (os.path.join(os.environ.get("ProgramData", ""), "Microsoft", "Windows", "Start Menu", "Programs"), "common"),
-    ]
 
 
 @dataclass
@@ -713,14 +679,9 @@ class Item:
 
 def scope_roots(scope: str) -> list[tuple[str, str, bool]]:
     """回傳指定區域實際存在的掃描根目錄 [(目錄, 來源標籤, 是否遞迴)]。"""
-    if scope == "desktop":
-        cand = [(RT.desktop_dir(), S.SOURCE_USER, False), (RT.public_desktop_dir(), S.SOURCE_COMMON, False)]
-    elif scope == "taskbar":
-        cand = [(taskbar_dir(), S.SOURCE_USER, False)]
-    elif scope == "startmenu":
-        cand = [(path, tag, True) for path, tag in start_menu_roots()]
-    else:
+    if scope != "desktop":
         return []
+    cand = [(RT.desktop_dir(), S.SOURCE_USER, False), (RT.public_desktop_dir(), S.SOURCE_COMMON, False)]
     allowed = S.SCOPE_SOURCES.get(scope, ())
     out: list[tuple[str, str, bool]] = []
     seen: set[str] = set()
@@ -734,51 +695,29 @@ def scope_roots(scope: str) -> list[tuple[str, str, bool]]:
 
 
 def enumerate_scope(scope: str) -> list[Item]:
-    """列舉指定區域所有符合規格之捷徑項目與對應母本／IconVault 路徑。"""
+    """列舉桌面所有符合規格之捷徑項目與對應母本／IconVault 路徑。"""
+    if scope != "desktop":
+        return []
     items: list[Item] = []
     suffix = S.SPECS[scope]["ico_suffix"]
     for root, source, _rec in scope_roots(scope):
         parts = S.backup_parts(scope, source)
-        if scope in ("desktop", "taskbar"):
-            for filename in sorted(os.listdir(root)):
-                ext = S.shortcut_ext(scope, filename)
-                if not ext or (scope == "desktop" and filename == RT.SELF_SHORTCUT_NAME):
-                    continue
-                stem = filename[: -len(ext)]
-                items.append(
-                    Item(
-                        scope=scope,
-                        path=os.path.join(root, filename),
-                        primary=os.path.join(RT.BACKUP_DIR, *parts, filename),
-                        legacy=os.path.join(RT.BACKUP_DIR, filename) if scope == "taskbar" else None,
-                        ico_path=os.path.join(RT.ICON_VAULT_DIR, _safe_name(stem) + S.vault_tag(scope, source, ext) + suffix),
-                        source=source,
-                        ext=ext,
-                    )
+        for filename in sorted(os.listdir(root)):
+            ext = S.shortcut_ext(scope, filename)
+            if not ext or filename == RT.SELF_SHORTCUT_NAME:
+                continue
+            stem = filename[: -len(ext)]
+            items.append(
+                Item(
+                    scope=scope,
+                    path=os.path.join(root, filename),
+                    primary=os.path.join(RT.BACKUP_DIR, *parts, filename),
+                    legacy=None,
+                    ico_path=os.path.join(RT.ICON_VAULT_DIR, _safe_name(stem) + S.vault_tag(scope, source, ext) + suffix),
+                    source=source,
+                    ext=ext,
                 )
-        else:
-            for dp, _dn, fns in os.walk(root):
-                for filename in sorted(fns):
-                    ext = S.shortcut_ext(scope, filename)
-                    if not ext or any(word in filename.lower() for word in _SKIP_WORDS):
-                        continue
-                    full = os.path.join(dp, filename)
-                    rel = os.path.relpath(full, root)
-                    digest = hashlib.sha1((source + "|" + rel.lower()).encode("utf-8")).hexdigest()[:6]
-                    items.append(
-                        Item(
-                            scope=scope,
-                            path=full,
-                            primary=os.path.join(RT.BACKUP_DIR, *parts, rel),
-                            legacy=os.path.join(RT.BACKUP_DIR, filename),
-                            ico_path=os.path.join(
-                                RT.ICON_VAULT_DIR,
-                                f"{_safe_name(filename[:-len(ext)])}_{digest}{S.vault_tag(scope, source, ext)}{suffix}",
-                            ),
-                            source=source,
-                            ext=ext,
-                        )
-                    )
+            )
     return items
 
 
@@ -987,7 +926,6 @@ def _apply_recycle_bin(params: dict[str, float], cache: dict[str, str], res: dic
 
     if write_recycle_bin_icons(desired) == "ok":
         res["applied"] += 1
-        mark_self_write()
         return True
     res["failed"] += 1
     return False
@@ -1010,7 +948,6 @@ def _restore_recycle_bin(res: dict[str, Any]) -> bool:
         return False
     if write_recycle_bin_icons(orig) == "ok":
         res["restored"] += 1
-        mark_self_write()
         return True
     res["failed"] += 1
     return False
@@ -1081,88 +1018,16 @@ def _resolve_existing_backup(item: Item) -> str | None:
     return None
 
 
-def _restore_legacy_windhawk_shortcuts(scope: str) -> dict[str, int]:
-    """還原舊版 v1.x 曾直接改寫過的 taskbar / startmenu .lnk。"""
-    try:
-        items = enumerate_scope(scope)
-    except Exception:
-        return {"restored": 0, "untouched": 0}
-    restored = untouched = 0
-    for it in items:
-        info = read_any_shortcut(it.path)
-        if not is_ours(info.icon_loc):
-            untouched += 1
-            continue
-        src = _resolve_existing_backup(it)
-        if not src:
-            continue
-        try:
-            shutil.copy2(src, it.path)
-            restored += 1
-            RT._queue_shell_refresh(it.path)
-        except Exception:
-            pass
-    if restored:
-        RT.notify_shell()
-    return {"restored": restored, "untouched": untouched}
-
-
-def effective_active_scopes(wh_dir: str | None = None, *, include_experimental: bool = True) -> list[str]:
-    """回傳本機目前可用的全部區域（安裝 Windhawk 時涵蓋四區：工作列／開始功能表／桌面／通知列；未安裝時自動退回純桌面核心）。"""
-    wh_ok = WB.is_windhawk_installed(wh_dir)
-    return [
-        sc
-        for sc in S.ACTIVE_SCOPES
-        if (not S.SPECS[sc].get("requires_windhawk") or wh_ok)
-        and (include_experimental or not S.SPECS[sc].get("experimental"))
-    ]
-
-
-def restore_live_scopes_on_exit(wh_dir: str | None = None) -> list[dict[str, Any]]:
-    """退出時自動停用所有已啟用的 Windhawk 即時引擎（工作列／開始功能表／通知列），不動桌面實體捷徑。"""
-    if not WB.is_windhawk_installed(wh_dir):
-        return []
-    out: list[dict[str, Any]] = []
-    for sc in S.ACTIVE_SCOPES:
-        if sc not in WB.MOD_SPECS or S.is_scope_locked(sc):
-            continue
-        try:
-            st = WB.get_status(wh_dir=wh_dir, base_dir=RT.BASE_DIR, scope=sc)
-            enabled_in_status = st.get("enabled") or (
-                st.get("ini_exists") and str(st.get("mod", {}).get("Disabled", "")).strip() == "0"
-            )
-            if enabled_in_status:
-                out.append(WB.restore_windhawk_mod(sc, wh_dir=wh_dir))
-            else:
-                cfg_raw = WB.read_mod_config(WB.resolve_windhawk_paths(wh_dir, scope=sc), scope=sc)
-                if cfg_raw.get("exists") and str(cfg_raw.get("mod", {}).get("Disabled", "1")).strip() == "0":
-                    out.append(WB.restore_windhawk_mod(sc, wh_dir=wh_dir))
-        except Exception:
-            pass
-    return out
+def effective_active_scopes() -> list[str]:
+    """回傳純桌面核心開放的區域清單。"""
+    return list(S.ACTIVE_SCOPES)
 
 
 def apply_scope(scope: str, params: dict[str, Any], notify: bool = True, sources: tuple[str, ...] | None = None) -> dict[str, Any]:
-    """套用單一區域；工作列／開始功能表派送 Windhawk 引擎，桌面平行算圖並更新捷徑。"""
+    """套用桌面區域：平行算圖並更新個人／公用捷徑與資源回收筒。"""
     if S.is_scope_locked(scope):
         res = S.new_result(scope, 0)
         res["locked"] = True
-        return res
-    if scope in WB.MOD_SPECS:
-        clamped = S.clamp_params(scope, params)
-        apply_p: dict[str, Any] = dict(clamped)
-        if scope == "tray" and isinstance(params, dict) and "whitelist_apps" in params:
-            apply_p["whitelist_apps"] = params["whitelist_apps"]
-        _restore_legacy_windhawk_shortcuts(scope)
-        wb_res = WB.apply_windhawk_mod(scope, apply_p, base_dir=RT.BASE_DIR)
-        res = S.new_result(scope, 1)
-        res["applied" if wb_res.get("ok") else "failed"] = 1
-        if wb_res.get("needs_admin"):
-            res["windhawk_needs_admin"] = 1
-        if wb_res.get("windhawk_missing"):
-            res["windhawk_missing"] = 1
-        res["message"] = wb_res.get("message", "")
-        res["windhawk"] = wb_res
         return res
 
     from liquid_glass import renderer as R
@@ -1252,30 +1117,16 @@ def apply_scope(scope: str, params: dict[str, Any], notify: bool = True, sources
         rb_applied = _apply_recycle_bin(clamped, cache, res, R)
     save_cache(cache)
     _prog(done=len(plan), total=len(plan))
-    mark_self_write()
     if notify and (res["applied"] or rb_applied):
         RT.notify_shell()
     return res
 
 
 def restore_scope(scope: str, notify: bool = True, sources: tuple[str, ...] | None = None) -> dict[str, Any]:
-    """還原指定區域；Windhawk 區域停用模組，桌面則位元組級複製還原母本。"""
+    """還原桌面捷徑與資源回收筒母本。"""
     if S.is_scope_locked(scope):
         res = S.new_result(scope, 0)
         res["locked"] = True
-        return res
-    if scope in WB.MOD_SPECS:
-        wb_res = WB.restore_windhawk_mod(scope)
-        legacy = _restore_legacy_windhawk_shortcuts(scope)
-        res = S.new_result(scope, 1)
-        if wb_res.get("ok"):
-            res["restored"] = 1 + legacy.get("restored", 0)
-        else:
-            res["failed"] = 1
-        if wb_res.get("needs_admin"):
-            res["windhawk_needs_admin"] = 1
-        res["message"] = wb_res.get("message", "")
-        res["windhawk"] = wb_res
         return res
 
     items = _only_sources(enumerate_scope(scope), sources)
@@ -1302,7 +1153,6 @@ def restore_scope(scope: str, notify: bool = True, sources: tuple[str, ...] | No
                 res["needs_admin"] += 1
         except Exception:
             res["failed"] += 1
-        mark_self_write()
     if scope == "desktop" and (not sources or S.SOURCE_USER in sources):
         _restore_recycle_bin(res)
     if notify:
@@ -1316,7 +1166,7 @@ def run_batch(
     config: dict[str, Any],
     sources: tuple[str, ...] | None = None,
 ) -> list[dict[str, Any]] | None:
-    """鎖定排程執行多區套用或還原；同批次僅觸發一次 Shell 全域刷新。"""
+    """鎖定排程執行批次套用或還原；同批次僅觸發一次 Shell 全域刷新。"""
     if not _APPLY_LOCK.acquire(blocking=False):
         return None
     try:
@@ -1324,14 +1174,10 @@ def run_batch(
         out: list[dict[str, Any]] = []
         for sc in scopes:
             if kind == "apply":
-                sc_params = config.get(sc, {})
-                if sc == "tray" and "tray_whitelist" in config:
-                    sc_params = dict(sc_params)
-                    sc_params["whitelist_apps"] = config["tray_whitelist"]
-                out.append(apply_scope(sc, sc_params, notify=False, sources=sources))
+                out.append(apply_scope(sc, config.get(sc, {}), notify=False, sources=sources))
             else:
                 out.append(restore_scope(sc, notify=False, sources=sources))
-        if any(r["scope"] not in WB.MOD_SPECS and (r["applied"] or r["restored"]) for r in out):
+        if any(r["applied"] or r["restored"] for r in out):
             RT.notify_shell()
         return out
     finally:
@@ -1344,14 +1190,10 @@ def summarize(results: list[dict[str, Any]] | None, kind: str) -> str:
     if results is None:
         return "另一項作業進行中，請稍候"
     parts: list[str] = []
-    names = {r["scope"]: S.SPECS[r["scope"]]["label"] for r in results}
     for r in results:
-        label = names[r["scope"]]
+        label = S.SPECS[r["scope"]]["label"] if r["scope"] in S.SPECS else r["scope"]
         if r.get("locked"):
-            parts.append(f"{label}：已鎖定")
-            continue
-        if r.get("message") and r["scope"] in WB.MOD_SPECS:
-            parts.append(r["message"])
+            parts.append(f"{label}：不支援")
             continue
         if kind == "apply":
             summary = f"{label}：更新 {r['applied']}"

@@ -4,10 +4,8 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [
     ("ui", "ui"),
-    ("windhawk", "windhawk"),
     ("assets/app.ico", "assets"),
     ("assets/app.png", "assets"),
-    ("assets/start_button", "assets/start_button"),
 ]
 binaries = []
 hiddenimports = [
@@ -15,12 +13,9 @@ hiddenimports = [
     "liquid_glass.specs",
     "liquid_glass.runtime",
     "liquid_glass.renderer",
-    "liquid_glass.windhawk_bridge",
     "liquid_glass.shortcut_manager",
-    "liquid_glass.desktop_watcher",
     "liquid_glass.tray_controller",
     "liquid_glass.web_api",
-    "pystray",
     "PIL",
     "numpy",
     "pythoncom",

@@ -1,4 +1,4 @@
-# verify_build.ps1 - Sandboxed EXE smoke verification (never touches real Desktop or Windhawk; ASCII only)
+# verify_build.ps1 - Sandboxed EXE smoke verification (never touches real Desktop; ASCII only)
 param(
     [string]$ExePath = ".\LiquidGlassForWindows.exe",
     [int]$WaitSeconds = 4
@@ -9,23 +9,19 @@ Set-Location -Path $PSScriptRoot
 
 $resolvedExe = (Resolve-Path $ExePath).Path
 $sandbox = Join-Path $env:TEMP ("lgfw_verify_" + $PID)
-$whMissing = Join-Path $sandbox "absent_wh"
 New-Item -ItemType Directory -Path $sandbox -Force | Out-Null
 
-# Pre-seed sandbox config with exit_when_window_closes=true so GUI check does not spawn a tray process
+# Pre-seed sandbox config for v4.0.0 desktop-standalone smoke test
 $seedCfg = @'
 {
-  "version": "3.0.1",
-  "watcher": {"enabled": false, "debounce_sec": 3.0},
-  "lifecycle": {"restore_live_on_exit": false, "exit_when_window_closes": true}
+  "version": "4.0.0",
+  "lifecycle": {"exit_when_window_closes": true}
 }
 '@
 Set-Content -Path (Join-Path $sandbox "config.json") -Value $seedCfg -Encoding UTF8
 
 $prevBase = $env:LGFW_BASE_DIR
-$prevWh = $env:LGFW_WINDHAWK_DIR
 $env:LGFW_BASE_DIR = $sandbox
-$env:LGFW_WINDHAWK_DIR = $whMissing
 
 $proc = $null
 try {
@@ -50,7 +46,6 @@ try {
     }
     Get-Process -Name LiquidGlassForWindows -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     $env:LGFW_BASE_DIR = $prevBase
-    $env:LGFW_WINDHAWK_DIR = $prevWh
     Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue
 }
 Write-Host "ALL EXE VERIFICATION CHECKS PASSED"

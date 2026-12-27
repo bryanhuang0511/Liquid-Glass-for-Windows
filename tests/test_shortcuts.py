@@ -1,4 +1,4 @@
-"""tests/test_shortcuts.py -- 捷徑列舉、母本備份、過期自動更新、公用權限重試與 .url / AUMID 測試。"""
+"""tests/test_shortcuts.py -- 桌面捷徑列舉、母本備份、過期自動更新、公用權限重試、資源回收筒與 .url / AUMID 測試。"""
 from __future__ import annotations
 
 import builtins
@@ -9,55 +9,39 @@ import time
 
 import pytest
 
-from conftest import populate, unlock_legacy_scopes
+from conftest import populate
 from liquid_glass import renderer as R
 from liquid_glass import runtime as RT
 from liquid_glass import shortcut_manager as SM
 from liquid_glass import specs as S
 from liquid_glass import tray_controller as TC
-from liquid_glass import windhawk_bridge as WB
 
 
 def test_enumeration_rules(env):
     populate(env)
     assert sorted(os.path.basename(i.path) for i in SM.enumerate_scope("desktop")) == ["Chrome.lnk", "Notes.lnk"]
-    assert len(SM.enumerate_scope("taskbar")) == 2
-    sm = SM.enumerate_scope("startmenu")
-    assert len(sm) == 3
-    assert len({i.ico_name for i in sm}) == 3
-    assert len({i.primary for i in sm}) == 3
+    assert SM.enumerate_scope("taskbar") == []
+    assert SM.enumerate_scope("startmenu") == []
 
 
-def test_apply_all_creates_backups_icons_and_points_shortcuts(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_apply_desktop_creates_backups_icons_and_points_shortcuts(env):
     populate(env)
     cfg = S.default_config()
-    sm_lnk = os.path.join(env.sm, "Tools", "Editor.lnk")
-    sm_before = open(sm_lnk, "rb").read()
-
-    res = SM.run_batch("apply", ["desktop", "startmenu"], cfg)
-    r = {x["scope"]: x for x in res}
-    assert r["desktop"]["applied"] == 2
-    assert r["startmenu"]["applied"] == 1 and r["startmenu"]["denied"] == 0
-    assert open(sm_lnk, "rb").read() == sm_before
-    sm_ini = WB.read_mod_ini(WB.resolve_windhawk_paths(scope="startmenu")["ini_path"])
-    assert sm_ini["mod"]["Disabled"] == "0"
-    assert sm_ini["mod"]["Include"] == "StartMenuExperienceHost.exe"
+    res = SM.run_batch("apply", ["desktop"], cfg)
+    r = res[0]
+    assert r["applied"] == 2
+    assert r["denied"] == 0
     assert os.path.exists(os.path.join(RT.BACKUP_DIR, "Chrome.lnk"))
     names = os.listdir(RT.ICON_VAULT_DIR)
     assert any(n.endswith("_framed_glass.ico") for n in names)
-    assert not any(n.endswith("_menu_glass.ico") for n in names)
     assert env.calls["notify"] == 1
     SM.run_batch("apply", ["desktop"], cfg)
     assert env.calls["notify"] == 1
-    SM.run_batch("apply", ["startmenu"], cfg)
-    assert env.calls["notify"] == 1
 
 
-def test_second_apply_is_fully_cached(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_second_apply_is_fully_cached(env):
     populate(env)
-    SM.run_batch("apply", ["desktop", "startmenu"], S.default_config())
+    SM.run_batch("apply", ["desktop"], S.default_config())
     base = dict(env.calls)
     res = SM.run_batch("apply", ["desktop"], S.default_config())
     assert [x["applied"] for x in res] == [0] and [x["unchanged"] for x in res] == [2]
@@ -66,19 +50,17 @@ def test_second_apply_is_fully_cached(env, monkeypatch):
     assert env.calls["extract"] == base["extract"]
 
 
-def test_param_change_rerenders_only_that_scope(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_param_change_rerenders_desktop(env):
     populate(env)
     cfg = S.default_config()
-    SM.run_batch("apply", ["desktop", "startmenu"], cfg)
+    SM.run_batch("apply", ["desktop"], cfg)
     before = env.calls["render"]
     cfg["desktop"]["opacity"] = 0.7
-    SM.run_batch("apply", ["desktop", "startmenu"], cfg)
+    SM.run_batch("apply", ["desktop"], cfg)
     assert env.calls["render"] - before == 2
 
 
-def test_existing_backup_is_refreshed_when_live_is_clean_and_differs(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_existing_backup_is_refreshed_when_live_is_clean_and_differs(env):
     populate(env)
     d = os.path.join(env.home, "Desktop", "Chrome.lnk")
     bk = os.path.join(RT.BACKUP_DIR, "Chrome.lnk")
@@ -90,8 +72,7 @@ def test_existing_backup_is_refreshed_when_live_is_clean_and_differs(env, monkey
     assert json.load(open(d))["icon"].endswith("_framed_glass.ico")
 
 
-def test_existing_backup_kept_when_live_is_already_ours(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_existing_backup_kept_when_live_is_already_ours(env):
     d = os.path.join(env.home, "Desktop", "Chrome.lnk")
     bk = os.path.join(RT.BACKUP_DIR, "Chrome.lnk")
     env.mk(bk, target="C:/ORIGINAL.exe")
@@ -101,61 +82,27 @@ def test_existing_backup_kept_when_live_is_already_ours(env, monkeypatch):
     assert open(bk, "rb").read() == before
 
 
-def test_glass_on_glass_guard_skips_when_no_backup(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_glass_on_glass_guard_skips_when_no_backup(env):
     ico = os.path.join(RT.ICON_VAULT_DIR, "Zoom_framed_glass.ico")
     env.mk(os.path.join(env.home, "Desktop", "Zoom.lnk"), icon=ico)
     res = SM.run_batch("apply", ["desktop"], S.default_config())[0]
     assert res["no_backup"] == 1 and res["applied"] == 0 and env.calls["render"] == 0
 
 
-def test_legacy_flat_backup_is_used_for_already_modified_taskbar(env):
-    ico = os.path.join(RT.ICON_VAULT_DIR, "Chrome_taskbar_glass.ico")
-    env.mk(os.path.join(env.tb, "Chrome.lnk"), icon=ico)
-    env.mk(os.path.join(RT.BACKUP_DIR, "Chrome.lnk"), target="C:/chrome.exe")
-    res = SM.run_batch("apply", ["taskbar"], S.default_config())[0]
-    assert res["applied"] == 1 and env.calls["render"] == 0
-    assert json.load(open(os.path.join(env.tb, "Chrome.lnk")))["target"] == "C:/chrome.exe"
-    assert json.load(open(os.path.join(env.tb, "Chrome.lnk")))["icon"] == ""
-    ini = WB.read_mod_ini(WB.resolve_windhawk_paths()["ini_path"])
-    assert ini["exists"] and ini["mod"]["Disabled"] == "0"
-    SM.run_batch("restore", ["taskbar"], S.default_config())
-    ini2 = WB.read_mod_ini(WB.resolve_windhawk_paths()["ini_path"])
-    assert ini2["mod"]["Disabled"] == "1"
-
-
-def test_restore_is_byte_exact_and_only_touches_ours(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_restore_is_byte_exact_and_only_touches_ours(env):
     populate(env)
     originals = {it.path: open(it.path, "rb").read() for it in SM.enumerate_scope("desktop")}
     mine = env.mk(os.path.join(env.home, "Desktop", "Mine.lnk"), icon="C:/custom/my_own.ico")
     mine_bytes = open(mine, "rb").read()
-    sm_items = [it for it in SM.enumerate_scope("startmenu") if it.source == "user"]
-    sm_it = sm_items[0]
-    os.makedirs(os.path.dirname(sm_it.primary), exist_ok=True)
-    sm_orig = open(sm_it.path, "rb").read()
-    open(sm_it.primary, "wb").write(sm_orig)
-    env.mk(sm_it.path, icon=os.path.join(RT.ICON_VAULT_DIR, "Editor_old_menu_glass.ico"))
 
-    SM.run_batch("apply", ["desktop", "startmenu"], S.default_config())
+    SM.run_batch("apply", ["desktop"], S.default_config())
     assert open(mine, "rb").read() != mine_bytes
-    assert open(sm_it.path, "rb").read() == sm_orig
-
-    sm_it2 = sm_items[1]
-    os.makedirs(os.path.dirname(sm_it2.primary), exist_ok=True)
-    sm_orig2 = open(sm_it2.path, "rb").read()
-    open(sm_it2.primary, "wb").write(sm_orig2)
-    env.mk(sm_it2.path, icon=os.path.join(RT.ICON_VAULT_DIR, "Editor2_old_menu_glass.ico"))
 
     other = env.mk(os.path.join(env.home, "Desktop", "Other.lnk"), icon="C:/custom/other.ico")
     other_bytes = open(other, "rb").read()
-    res = SM.run_batch("restore", ["desktop", "startmenu"], S.default_config())
-    r = {x["scope"]: x for x in res}
+    res = SM.run_batch("restore", ["desktop"], S.default_config())[0]
     assert open(other, "rb").read() == other_bytes
-    assert r["desktop"]["untouched"] >= 1
-    assert r["startmenu"]["restored"] >= 2
-    assert WB.get_status(scope="startmenu")["enabled"] is False
-    assert open(sm_it2.path, "rb").read() == sm_orig2
+    assert res["untouched"] >= 1
     for path, data in originals.items():
         assert open(path, "rb").read() == data, path
     assert open(os.path.join(RT.BACKUP_DIR, "Chrome.lnk"), "rb").read() == originals[
@@ -163,8 +110,7 @@ def test_restore_is_byte_exact_and_only_touches_ours(env, monkeypatch):
     ]
 
 
-def test_restore_detection_does_not_depend_on_install_path(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_restore_detection_does_not_depend_on_install_path(env):
     env.mk(os.path.join(RT.BACKUP_DIR, "App.lnk"), target="C:/a.exe")
     env.mk(os.path.join(env.home, "Desktop", "App.lnk"), target="C:/a.exe", icon="D:/Moved/IconVault/App_framed_glass.ico")
     assert SM.restore_scope("desktop", notify=False)["restored"] == 1
@@ -187,7 +133,11 @@ def test_config_roundtrip_is_atomic_and_legacy_upgrades(env):
     app = TC.LiquidGlassApp()
     assert app.config["desktop"] == S.default_params("desktop")
     saved = json.load(open(RT.CONFIG_PATH, encoding="utf-8"))
-    assert saved["version"] == S.VERSION and "taskbar" in saved
+    assert saved == {
+        "version": S.VERSION,
+        "desktop": S.default_params("desktop"),
+        "lifecycle": {"exit_when_window_closes": True},
+    }
     assert not os.path.exists(RT.CONFIG_PATH + ".tmp")
 
 
@@ -239,14 +189,7 @@ def test_same_stem_lnk_and_url_do_not_collide(env):
     assert len({i.primary for i in items}) == 2
 
 
-def test_url_only_accepted_on_desktop(env):
-    env.mk_url(os.path.join(env.sm, "A.url"), icon="C:/x.ico")
-    env.mk_url(os.path.join(env.tb, "B.url"), icon="C:/x.ico")
-    assert SM.enumerate_scope("startmenu") == [] and SM.enumerate_scope("taskbar") == []
-
-
-def test_public_apply_denied_reports_needs_admin(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_public_apply_denied_reports_needs_admin(env):
     d = os.path.join(env.home, "Desktop")
     env.mk(os.path.join(d, "Mine.lnk"))
     env.mk(os.path.join(env.pub, "Steam.lnk"))
@@ -259,7 +202,6 @@ def test_public_apply_denied_reports_needs_admin(env, monkeypatch):
 
 
 def test_needs_admin_not_counted_when_already_admin(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
     monkeypatch.setattr(RT, "is_admin", lambda: True)
     env.mk(os.path.join(env.pub, "Steam.lnk"))
     res = SM.run_batch("apply", ["desktop"], S.default_config())[0]
@@ -267,7 +209,6 @@ def test_needs_admin_not_counted_when_already_admin(env, monkeypatch):
 
 
 def test_admin_retry_only_touches_common_and_skips_rerender(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
     env.mk(os.path.join(env.home, "Desktop", "Mine.lnk"))
     env.mk(os.path.join(env.pub, "Steam.lnk"))
     SM.run_batch("apply", ["desktop"], S.default_config())
@@ -284,7 +225,6 @@ def test_admin_retry_only_touches_common_and_skips_rerender(env, monkeypatch):
 
 
 def test_restore_denied_in_public_counts_needs_admin(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
     p = os.path.join(env.pub, "Steam.lnk")
     env.mk(os.path.join(RT.BACKUP_DIR, "PublicDesktop", "Steam.lnk"), target="C:/steam.exe")
     env.mk(p, icon=os.path.join(RT.ICON_VAULT_DIR, "Steam_pub_framed_glass.ico"))
@@ -300,16 +240,6 @@ def test_restore_denied_in_public_counts_needs_admin(env, monkeypatch):
     assert res["restored"] == 0 and res["denied"] == 1 and res["needs_admin"] == 1
 
 
-def test_windhawk_scopes_need_no_admin_while_public_desktop_does(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
-    populate(env)
-    env.mk(os.path.join(env.pub, "Steam.lnk"))
-    res = {r["scope"]: r for r in SM.run_batch("apply", list(S.SCOPES), S.default_config())}
-    assert res["desktop"]["denied"] == 1 and res["desktop"]["needs_admin"] == 1
-    assert res["startmenu"]["needs_admin"] == 0 and res["startmenu"]["applied"] == 1
-    assert res["taskbar"]["needs_admin"] == 0 and res["taskbar"]["applied"] == 1
-
-
 def test_denied_detection_covers_com_errors(env, tmp_path):
     p = str(tmp_path / "x.lnk")
     assert SM._is_denied(PermissionError(13, "no"), p)
@@ -319,8 +249,7 @@ def test_denied_detection_covers_com_errors(env, tmp_path):
     assert not SM._is_denied(Exception(-2147220987, "other"), p)
 
 
-def test_cli_admin_flow(env, capsys, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_cli_admin_flow(env, monkeypatch):
     env.mk(os.path.join(env.home, "Desktop", "Mine.lnk"))
     env.mk(os.path.join(env.pub, "Steam.lnk"))
     assert env.main.main(["--apply-admin", "desktop"]) == 1
@@ -336,7 +265,7 @@ def test_cli_admin_flow(env, capsys, monkeypatch):
     assert json.load(open(os.path.join(env.home, "Desktop", "Mine.lnk")))["icon"] == ""
     out = json.load(open(RT.ADMIN_RESULT_PATH, encoding="utf-8"))
     assert out["kind"] == "apply" and out["results"][0]["applied"] == 1
-    assert env.main._parse_target(["--restore-admin"], "--restore-admin") == ("all", list(S.ACTIVE_SCOPES))
+    assert env.main._parse_target(["--restore-admin"], "--restore-admin") == ("desktop", list(S.ACTIVE_SCOPES))
 
 
 URL_BODY = (
@@ -422,8 +351,7 @@ def test_write_url_shortcut_icon_ok_denied_and_unencodable(env, tmp_path, monkey
     assert SM.write_url_shortcut_icon(p, "C:\\vault\\other_framed_glass.ico") == "denied"
 
 
-def test_url_full_apply_restore_cycle_is_byte_exact(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_url_full_apply_restore_cycle_is_byte_exact(env):
     d = os.path.join(env.home, "Desktop")
     p = env.mk_url(os.path.join(d, "Balatro.url"), icon="C:\\Steam\\games\\b.ico", idx=0, enc="utf-8-sig")
     pub = env.mk_url(os.path.join(env.pub, "Web.url"), icon="C:\\Steam\\w.ico")
@@ -447,7 +375,6 @@ def test_url_full_apply_restore_cycle_is_byte_exact(env, monkeypatch):
 
 
 def test_url_without_icon_file_is_no_icon(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
     env.mk_url(os.path.join(env.home, "Desktop", "Plain.url"))
     monkeypatch.setattr(SM, "extract_icon_256", env.real_extract)
     res = SM.run_batch("apply", ["desktop"], S.default_config())[0]
@@ -518,8 +445,7 @@ def test_backup_is_stale_rules(env, tmp_path):
     assert SM.backup_is_stale(bk, base, live, SM._EMPTY_INFO)
 
 
-def test_stale_backup_refresh_full_cycle(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_stale_backup_refresh_full_cycle(env):
     d = os.path.join(env.home, "Desktop", "App.lnk")
     bk = os.path.join(RT.BACKUP_DIR, "App.lnk")
     env.mk(d, target="C:/v1.exe")
@@ -539,7 +465,6 @@ def test_stale_backup_refresh_full_cycle(env, monkeypatch):
 
 
 def test_identical_clean_shortcut_does_not_refresh_backup(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
     env.mk(os.path.join(env.home, "Desktop", "App.lnk"))
     SM.run_batch("apply", ["desktop"], S.default_config())
     SM.restore_scope("desktop", notify=False)
@@ -549,8 +474,7 @@ def test_identical_clean_shortcut_does_not_refresh_backup(env, monkeypatch):
     assert calls == []
 
 
-def test_touch_only_change_refreshes_backup(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_touch_only_change_refreshes_backup(env):
     d = os.path.join(env.home, "Desktop", "App.lnk")
     env.mk(d)
     SM.run_batch("apply", ["desktop"], S.default_config())
@@ -582,8 +506,7 @@ def test_refresh_failure_keeps_old_backup_and_cleans_tmp(env, monkeypatch):
     assert open(bk, "rb").read() == before and not os.path.exists(bk + ".tmp")
 
 
-def test_stale_refresh_in_public_desktop_and_url(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_stale_refresh_in_public_desktop_and_url(env):
     pub = os.path.join(env.pub, "Steam.lnk")
     url = os.path.join(env.home, "Desktop", "G.url")
     bks = {
@@ -635,7 +558,6 @@ def test_url_wide_section_decode_and_repair(env, tmp_path, monkeypatch):
 
 
 def test_recycle_bin_apply_cache_param_change_and_restore(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
     reg = {
         "": r"%SystemRoot%\System32\imageres.dll,-55",
         "empty": r"%SystemRoot%\System32\imageres.dll,-55",
@@ -684,7 +606,6 @@ def test_recycle_bin_apply_cache_param_change_and_restore(env, monkeypatch):
 
 
 def test_recycle_bin_glass_on_glass_guard(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
     reg = {
         "": os.path.join(RT.ICON_VAULT_DIR, "RecycleBin_empty_framed_glass.ico") + ",0",
         "empty": os.path.join(RT.ICON_VAULT_DIR, "RecycleBin_empty_framed_glass.ico") + ",0",
@@ -696,7 +617,6 @@ def test_recycle_bin_glass_on_glass_guard(env, monkeypatch):
 
 
 def test_readonly_shortcut_preserved_on_apply_and_restore(env, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
     lnk = os.path.join(env.home, "Desktop", "Gemini.lnk")
     env.mk(lnk, target="C:/Gemini.exe")
     os.chmod(lnk, stat.S_IREAD)
@@ -727,8 +647,7 @@ def test_readonly_shortcut_preserved_on_apply_and_restore(env, monkeypatch):
             pass
 
 
-def test_source_signature_stable_when_shortcut_mtime_changes(env, tmp_path, monkeypatch):
-    unlock_legacy_scopes(monkeypatch)
+def test_source_signature_stable_when_shortcut_mtime_changes(env, tmp_path):
     target_exe = tmp_path / "Gemini.exe"
     target_exe.write_bytes(b"MZ_FAKE_GEMINI_BIN")
     lnk = os.path.join(env.home, "Desktop", "Gemini.lnk")
@@ -738,7 +657,6 @@ def test_source_signature_stable_when_shortcut_mtime_changes(env, tmp_path, monk
     res1 = SM.run_batch("apply", ["desktop"], cfg)[0]
     assert res1["applied"] == 1 and env.calls["render"] == 1
 
-    # Simulate Gemini cold-start overwriting shortcut icon and advancing mtime without changing Gemini.exe
     time.sleep(0.02)
     env.mk(lnk, target=str(target_exe), icon="")
     res2 = SM.run_batch("apply", ["desktop"], cfg)[0]

@@ -1,37 +1,12 @@
 {
-  "version": "3.0.1",
+  "version": "4.0.0",
   "desktop": {
     "opacity": 1.0,
     "frost": 1.0,
     "glow": 1.0,
     "dark_protect": 1.0
   },
-  "startmenu": {
-    "opacity": 1.0,
-    "frost": 1.0,
-    "glow": 1.0,
-    "dark_protect": 1.0
-  },
-  "taskbar": {
-    "opacity": 1.0,
-    "frost": 1.0,
-    "glow": 1.0,
-    "dark_protect": 1.0
-  },
-  "tray": {
-    "opacity": 1.0,
-    "frost": 1.0,
-    "glow": 1.0,
-    "dark_protect": 1.0
-  },
-  "tray_whitelist": "HWiNFO64.exe;HWiNFO32.exe;HWiNFO;memreduct.exe;Mem Reduct",
-  "windhawk_dir": "",
-  "watcher": {
-    "enabled": false,
-    "debounce_sec": 3.0
-  },
   "lifecycle": {
-    "restore_live_on_exit": false,
-    "exit_when_window_closes": false
+    "exit_when_window_closes": true
   }
 }

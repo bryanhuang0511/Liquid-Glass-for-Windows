@@ -17,7 +17,6 @@ build/
 dist/
 _internal/
 releases/
-windhawk/prebuilt/
 *.exe
 *.zip
 

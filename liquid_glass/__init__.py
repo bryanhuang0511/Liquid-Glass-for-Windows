@@ -1,7 +1,7 @@
-"""liquid_glass -- Liquid Glass for Windows 核心套件。
+"""liquid_glass -- Liquid Glass for Windows 純桌面核心套件。
 
-將桌面光學玻璃圖示算圖、Windhawk 即時引擎橋接、捷徑讀寫備份、
-桌面監控、Win32 系統匣與 PyWebView 控制介面拆分為單一職責模組，
+將桌面光學玻璃圖示算圖、捷徑讀寫備份（.lnk / .url / AUMID / 資源回收筒）、
+開機登入排程管理與 PyWebView 控制介面拆分為單一職責模組，
 以便於維護、單元測試與 PyInstaller 可攜式封裝。
 """
 from __future__ import annotations
